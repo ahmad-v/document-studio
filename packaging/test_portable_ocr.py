@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from portable import stage_ocr
+from portable import OCR_PACK_TARGETS, stage_ocr
 
 
 def write(path: Path, contents: bytes) -> str:
@@ -63,6 +63,9 @@ class PortableOcrStagingTests(unittest.TestCase):
             with patch("portable.check_binary"):
                 stage_ocr(pack, bundle, "aarch64-apple-darwin")
             self.assertTrue((bundle / "engines/tesseract/tesseract").is_file())
+
+    def test_windows_arm64_is_allowed_for_private_ocr_packaging(self):
+        self.assertIn("aarch64-pc-windows-msvc", OCR_PACK_TARGETS)
 
     def test_tampered_executable_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:

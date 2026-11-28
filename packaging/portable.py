@@ -15,6 +15,14 @@ from pathlib import Path
 from dependency_notices import collect
 from package import CFG, R, TARGETS, check_binary, payload, validate_host
 
+OCR_PACK_TARGETS = frozenset({
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+})
+
 
 def stage_ocr(source, bundle, target):
     """Stage a reviewed native OCR pack without including unrelated source files."""
@@ -258,10 +266,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--ocr-pack", type=Path, help="reviewed matching Linux Tesseract pack directory")
     args = parser.parse_args()
-    if args.ocr_pack and args.target not in {
-        "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu",
-        "aarch64-apple-darwin", "x86_64-pc-windows-msvc",
-    }:
+    if args.ocr_pack and args.target not in OCR_PACK_TARGETS:
         parser.error("OCR portable previews require a target with a native private engine pack builder")
 
     validate_host(args.target)
