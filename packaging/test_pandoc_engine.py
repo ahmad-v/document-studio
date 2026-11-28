@@ -94,6 +94,11 @@ class PandocPackTests(unittest.TestCase):
         self.assertIn("engines/pandoc/bin/pandoc.exe", manifest)
         PACKER.verify_pack(pack, PACKER.digest(executable), PACKER.digest(self.source_archive), target)
 
+    def test_resource_limit_accepts_the_pinned_windows_executable_size(self):
+        # Recorded from the exact SHA-pinned Pandoc 3.14 Windows x64 release
+        # archive; this guard prevents an accidentally undersized unzip cap.
+        self.assertGreaterEqual(PACKER.MAX_BINARY_BYTES, 240_978_696)
+
     def test_rejects_zip_symlink_executable(self):
         target = "aarch64-apple-darwin"
         spec = PACKER.TARGETS[target]

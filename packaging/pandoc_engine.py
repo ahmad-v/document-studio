@@ -55,7 +55,10 @@ SOURCE_SIZE = 7_562_354
 SOURCE_SHA256 = "94804ddd05c67e9ad91740e7c010ba4ed4da96fada0f0b66d668e90cdd8aea38"
 COPYING_SHA256 = "3ebfbf9235b049d384cdba5a66a1a3434bb544391e720b76faa8e1b3ee61a4e5"
 COPYRIGHT_SHA256 = "842e33ef01625e93f85bebb8bac83aa570186b7aa77a09971257cc29f8f60740"
-MAX_BINARY_BYTES = 192 * 1024 * 1024
+# Pandoc 3.14 Windows x64's verified upstream executable is 240,978,696
+# bytes; compressed release ZIP is only about 42 MiB. Keep the extracted bound
+# high enough for the pinned native executable while still limiting unpacking.
+MAX_BINARY_BYTES = 256 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 
 
