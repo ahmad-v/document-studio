@@ -104,7 +104,13 @@ def stage_ocr(source, bundle, target):
         shutil.copy2(original, path)
 
 
-def smoke_ocr(command, directory):
+def private_ocr_executable(application, target):
+    """Return the app-relative engine path, independent of tracing wrappers."""
+    executable = "tesseract.exe" if "windows" in target else "tesseract"
+    return Path(application).resolve().parent / "engines" / "tesseract" / executable
+
+
+def smoke_ocr(command, directory, target):
     fixture = R / "tests/fixtures/ocr-english.png"
     tracer = shutil.which("strace")
     if os.environ.get("DOCUMENT_OCR_REQUIRE_NETWORK_TRACE") == "1" and not tracer:
@@ -152,10 +158,12 @@ def smoke_ocr(command, directory):
                 raise SystemExit("Windows Firewall OCR smoke must run on Windows")
             prefix = "LocalwrightOcr" + uuid.uuid4().hex
             # OCR CLI arguments end with settings; the executable is argv[0].
-            app_path = Path(arguments[0]).resolve()
-            engine_path = app_path.parent / "engines" / "tesseract" / "tesseract.exe"
+            app_path = Path(command).resolve()
+            engine_path = private_ocr_executable(command, target)
             if not engine_path.is_file():
-                raise SystemExit("Packaged private Tesseract executable is missing")
+                raise SystemExit(
+                    f"Packaged private Tesseract executable is missing: {engine_path}"
+                )
             powershell = (
                 "$ErrorActionPreference='Stop'; "
                 f"New-NetFirewallRule -Name '{prefix}-app' -DisplayName '{prefix}-app' "
@@ -330,7 +338,7 @@ def main():
         if has_ocr != bool(args.ocr_pack):
             raise SystemExit("OCR-enabled binary and private OCR pack must be supplied together")
         if args.ocr_pack:
-            smoke_ocr(command, extracted)
+            smoke_ocr(command, extracted, args.target)
 
         with archive.open("rb") as source:
             digest = hashlib.file_digest(source, "sha256").hexdigest()

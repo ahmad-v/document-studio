@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from portable import OCR_PACK_TARGETS, stage_ocr
+from portable import OCR_PACK_TARGETS, private_ocr_executable, stage_ocr
 
 
 def write(path: Path, contents: bytes) -> str:
@@ -66,6 +66,17 @@ class PortableOcrStagingTests(unittest.TestCase):
 
     def test_windows_arm64_is_allowed_for_private_ocr_packaging(self):
         self.assertIn("aarch64-pc-windows-msvc", OCR_PACK_TARGETS)
+
+    def test_private_ocr_path_is_derived_from_application_not_wrapper(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            application = Path(temporary) / "extracted" / "document-studio.exe"
+            executable = Path(temporary) / "extracted/engines/tesseract/tesseract.exe"
+            executable.parent.mkdir(parents=True)
+            executable.write_bytes(b"engine")
+            self.assertEqual(
+                private_ocr_executable(application, "x86_64-pc-windows-msvc"),
+                executable,
+            )
 
     def test_tampered_executable_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
