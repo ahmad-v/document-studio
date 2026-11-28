@@ -102,6 +102,20 @@ def smoke_ocr(command, directory):
     if os.environ.get("DOCUMENT_OCR_REQUIRE_NETWORK_TRACE") == "1" and not tracer:
         raise SystemExit("strace is required for the offline OCR smoke check")
 
+    smoke_environment = {"PATH": os.defpath, "LC_ALL": "C"}
+    if os.name == "nt":
+        system_root = os.environ.get("SystemRoot") or os.environ.get("WINDIR")
+        if not system_root:
+            raise SystemExit("Windows SystemRoot is required for the isolated OCR smoke process")
+        smoke_environment.update(
+            {
+                "SystemRoot": system_root,
+                "WINDIR": system_root,
+                "TEMP": str(directory),
+                "TMP": str(directory),
+            }
+        )
+
     def offline_cli(arguments, name):
         network_trace = directory / f"{name}-network.trace"
         arguments = [str(argument) for argument in arguments]
@@ -147,7 +161,7 @@ def smoke_ocr(command, directory):
             result = subprocess.run(
                 arguments,
                 cwd=directory,
-                env={"PATH": os.defpath, "LC_ALL": "C"},
+                env=smoke_environment,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -225,7 +239,7 @@ def smoke_ocr(command, directory):
             '{"pages":[2]}',
         ],
         cwd=directory,
-        env={"PATH": os.defpath, "LC_ALL": "C"},
+        env=smoke_environment,
         capture_output=True,
         text=True,
         encoding="utf-8",
