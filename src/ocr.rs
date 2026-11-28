@@ -418,6 +418,10 @@ fn run_with_engine_runtime(request: RuntimeRequest<'_>, job: &Job) -> Result<Vec
             environment: [
                 ("XDG_CACHE_HOME".into(), cache_path.to_owned()),
                 ("OMP_THREAD_LIMIT".into(), "1".into()),
+                // Tesseract on Windows resolves traineddata through this variable even
+                // when --tessdata-dir is supplied. Keep it anchored to the verified,
+                // app-relative model path; never consult the user's PATH or install.
+                ("TESSDATA_PREFIX".into(), tessdata.to_owned()),
             ]
             .into_iter()
             .collect(),
@@ -451,7 +455,11 @@ fn tesseract_engine_spec(executable_name: &str, sha256: &str, output_limit: usiz
         max_stdin_bytes: 0,
         max_stdout_bytes: output_limit,
         max_stderr_bytes: 64 * 1024,
-        environment_allowlist: vec!["XDG_CACHE_HOME".into(), "OMP_THREAD_LIMIT".into()],
+        environment_allowlist: vec![
+            "XDG_CACHE_HOME".into(),
+            "OMP_THREAD_LIMIT".into(),
+            "TESSDATA_PREFIX".into(),
+        ],
         health_check_args: None,
     }
 }
@@ -478,6 +486,12 @@ fn run_direct(
         .env("TEMP", image.parent().expect("image parent exists"))
         .env("TMP", image.parent().expect("image parent exists"))
         .env("OMP_THREAD_LIMIT", "1")
+        // Also set this in the narrow direct-runner compatibility path. The pack
+        // directory is derived from the verified model, not executable search paths.
+        .env(
+            "TESSDATA_PREFIX",
+            model.parent().expect("fixed tessdata path has a parent"),
+        )
         .args([
             image.as_os_str(),
             "stdout".as_ref(),
@@ -584,6 +598,10 @@ mod tests {
         assert_eq!(spec.max_stdout_bytes, MAX_TEXT as usize);
         assert_eq!(spec.max_stdin_bytes, 0);
         assert_eq!(spec.license, "Apache-2.0");
+        assert!(spec
+            .environment_allowlist
+            .iter()
+            .any(|name| name == "TESSDATA_PREFIX"));
         let resolved = EngineRuntime::resolve_trusted_path(spec.clone(), &executable).unwrap();
         assert_eq!(resolved.executable(), executable.as_path());
 
@@ -610,7 +628,7 @@ mod tests {
     fn private_pack_uses_localwright_runtime_with_bounded_output() {
         let directory = tempfile::tempdir().unwrap();
         let executable = directory.path().join("tesseract");
-        let script = b"#!/bin/sh\nprintf '%s' 'runtime OCR fixture'\n";
+        let script = b"#!/bin/sh\nprintf '%s' \"$TESSDATA_PREFIX\"\n";
         std::fs::write(&executable, script).unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -636,7 +654,7 @@ mod tests {
             &Job::new(),
         )
         .unwrap();
-        assert_eq!(output, b"runtime OCR fixture");
+        assert_eq!(output, tessdata.to_string_lossy().as_bytes());
     }
 
     #[cfg(unix)]
