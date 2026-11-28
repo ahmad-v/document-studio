@@ -1,0 +1,77 @@
+"""Portable OCR staging tests for static native packs."""
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from portable import stage_ocr
+
+
+def write(path: Path, contents: bytes) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(contents)
+    return hashlib.sha256(contents).hexdigest()
+
+
+class PortableOcrStagingTests(unittest.TestCase):
+    def create_pack(self, root: Path, target: str) -> Path:
+        windows = "windows" in target
+        pack = root / "source"
+        engine = "tesseract.exe" if windows else "tesseract"
+        engine_hash = write(pack / engine, b"native engine fixture")
+        model_hash = write(pack / "tessdata/eng.traineddata", b"model fixture")
+        libraries_hash = write(
+            pack / "libraries.json",
+            b'{"schema_version": 1, "libraries": {}}\n',
+        )
+        license_hash = write(pack / "notices/Tessdata-fast-LICENSE", b"Apache-2.0\n")
+        write(pack / "notices/Tesseract-LICENSE", b"Apache-2.0\n")
+        write(pack / "notices/build-dependencies.txt", b"fixture\t1\n")
+        (pack / "lib").mkdir()
+        provenance = {
+            "schema_version": 1,
+            "engine": {"binary_sha256": engine_hash},
+            "model": {"sha256": model_hash, "license_sha256": license_hash},
+            "private_library_manifest_sha256": libraries_hash,
+        }
+        write(
+            pack / "model-provenance.json",
+            (json.dumps(provenance) + "\n").encode(),
+        )
+        return pack
+
+    def test_windows_static_pack_stages_exe_and_validates_hashes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pack = self.create_pack(root, "x86_64-pc-windows-msvc")
+            bundle = root / "bundle"
+            with patch("portable.check_binary") as check_binary:
+                stage_ocr(pack, bundle, "x86_64-pc-windows-msvc")
+            staged = bundle / "engines/tesseract"
+            self.assertTrue((staged / "tesseract.exe").is_file())
+            self.assertFalse((staged / "tesseract").exists())
+            self.assertTrue((staged / "tessdata/eng.traineddata").is_file())
+            check_binary.assert_called_once_with(pack / "tesseract.exe", "x86_64-pc-windows-msvc")
+
+    def test_macos_static_pack_stages_native_executable(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pack = self.create_pack(root, "aarch64-apple-darwin")
+            bundle = root / "bundle"
+            with patch("portable.check_binary"):
+                stage_ocr(pack, bundle, "aarch64-apple-darwin")
+            self.assertTrue((bundle / "engines/tesseract/tesseract").is_file())
+
+    def test_tampered_executable_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pack = self.create_pack(root, "x86_64-pc-windows-msvc")
+            (pack / "tesseract.exe").write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "SHA-256 does not match"):
+                stage_ocr(pack, root / "bundle", "x86_64-pc-windows-msvc")
+
+
+if __name__ == "__main__":
+    unittest.main()

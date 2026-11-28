@@ -59,7 +59,7 @@ def stage_ocr(source, bundle, target):
     if provenance.get("schema_version") != 1:
         raise ValueError("Unsupported OCR provenance schema")
     checks = {
-        "tesseract": (provenance.get("engine", {}).get("binary_sha256"), 64 * 1024 * 1024),
+        executable_name: (provenance.get("engine", {}).get("binary_sha256"), 64 * 1024 * 1024),
         "tessdata/eng.traineddata": (provenance.get("model", {}).get("sha256"), 64 * 1024 * 1024),
         "libraries.json": (provenance.get("private_library_manifest_sha256"), 64 * 1024),
         "notices/Tessdata-fast-LICENSE": (provenance.get("model", {}).get("license_sha256"), 64 * 1024),
