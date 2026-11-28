@@ -6,7 +6,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from portable import OCR_PACK_TARGETS, private_ocr_executable, stage_ocr
+from portable import (
+    OCR_PACK_TARGETS,
+    private_ocr_executable,
+    required_network_tracer,
+    stage_ocr,
+)
 
 
 def write(path: Path, contents: bytes) -> str:
@@ -77,6 +82,26 @@ class PortableOcrStagingTests(unittest.TestCase):
                 private_ocr_executable(application, "x86_64-pc-windows-msvc"),
                 executable,
             )
+
+    def test_network_tracer_is_used_only_when_required_by_target(self):
+        with patch.dict("os.environ", {"DOCUMENT_OCR_REQUIRE_NETWORK_TRACE": "0"}), patch(
+            "portable.shutil.which", return_value="strace"
+        ) as which:
+            self.assertIsNone(required_network_tracer())
+            which.assert_not_called()
+
+        with patch.dict("os.environ", {"DOCUMENT_OCR_REQUIRE_NETWORK_TRACE": "1"}), patch(
+            "portable.shutil.which", return_value="/usr/bin/strace"
+        ) as which:
+            self.assertEqual(required_network_tracer(), "/usr/bin/strace")
+            which.assert_called_once_with("strace")
+
+    def test_required_network_tracer_fails_if_strace_is_unavailable(self):
+        with patch.dict("os.environ", {"DOCUMENT_OCR_REQUIRE_NETWORK_TRACE": "1"}), patch(
+            "portable.shutil.which", return_value=None
+        ):
+            with self.assertRaisesRegex(SystemExit, "strace is required"):
+                required_network_tracer()
 
     def test_tampered_executable_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -110,11 +110,19 @@ def private_ocr_executable(application, target):
     return Path(application).resolve().parent / "engines" / "tesseract" / executable
 
 
+def required_network_tracer():
+    """Find strace only when the current target requires syscall tracing."""
+    if os.environ.get("DOCUMENT_OCR_REQUIRE_NETWORK_TRACE") != "1":
+        return None
+    tracer = shutil.which("strace")
+    if not tracer:
+        raise SystemExit("strace is required for the offline OCR smoke check")
+    return tracer
+
+
 def smoke_ocr(command, directory, target):
     fixture = R / "tests/fixtures/ocr-english.png"
-    tracer = shutil.which("strace")
-    if os.environ.get("DOCUMENT_OCR_REQUIRE_NETWORK_TRACE") == "1" and not tracer:
-        raise SystemExit("strace is required for the offline OCR smoke check")
+    tracer = required_network_tracer()
 
     smoke_environment = {"PATH": os.defpath, "LC_ALL": "C"}
     if os.name == "nt":
