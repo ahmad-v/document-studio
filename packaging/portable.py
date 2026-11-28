@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import uuid
 import zipfile
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from package import CFG, R, TARGETS, check_binary, payload, validate_host
 
 
 def stage_ocr(source, bundle, target):
-    """Stage a reviewed Linux OCR pack without including unrelated source files."""
+    """Stage a reviewed native OCR pack without including unrelated source files."""
 
     def digest(path, expected, limit):
         if not isinstance(expected, str) or len(expected) != 64:
@@ -28,13 +29,15 @@ def stage_ocr(source, bundle, target):
         if actual != expected:
             raise ValueError(f"OCR provenance SHA-256 does not match {path.name}")
 
+    windows = "windows" in target
+    executable_name = "tesseract.exe" if windows else "tesseract"
     required_files = (
-        "tesseract", "libraries.json", "model-provenance.json",
+        executable_name, "libraries.json", "model-provenance.json",
         "tessdata/eng.traineddata",
     )
     directories = {
         source: {
-            "tesseract", "libraries.json", "model-provenance.json",
+            executable_name, "libraries.json", "model-provenance.json",
             "lib", "notices", "tessdata",
         },
         source / "tessdata": {"eng.traineddata"},
@@ -70,6 +73,8 @@ def stage_ocr(source, bundle, target):
         if directory.is_symlink() or not directory.is_dir():
             raise ValueError(f"Expected real OCR pack directory: {name}")
         entries = sorted(directory.iterdir())
+        if (name == "lib" and "linux" not in target and len(entries) == 0):
+            continue
         if not 1 <= len(entries) <= 128:
             raise ValueError(f"Invalid OCR pack entry count in {name}")
         files.extend(f"{name}/{entry.name}" for entry in entries)
@@ -84,7 +89,7 @@ def stage_ocr(source, bundle, target):
         total += size
         if size > 64 * 1024 * 1024 or total > 384 * 1024 * 1024:
             raise ValueError("OCR pack exceeds file or total size limit")
-        if relative == "tesseract" or relative.startswith("lib/"):
+        if relative == executable_name or relative.startswith("lib/"):
             check_binary(original, target)
         path = destination / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -99,6 +104,7 @@ def smoke_ocr(command, directory):
 
     def offline_cli(arguments, name):
         network_trace = directory / f"{name}-network.trace"
+        arguments = [str(argument) for argument in arguments]
         if tracer:
             arguments = [
                 tracer,
@@ -110,16 +116,54 @@ def smoke_ocr(command, directory):
                 str(network_trace),
                 *arguments,
             ]
-        result = subprocess.run(
-            arguments,
-            cwd=directory,
-            env={"PATH": os.defpath, "LC_ALL": "C"},
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-            timeout=90,
-        )
+        sandbox = os.environ.get("DOCUMENT_OCR_REQUIRE_MAC_SANDBOX") == "1"
+        firewall = os.environ.get("DOCUMENT_OCR_REQUIRE_WINDOWS_FIREWALL") == "1"
+        if sandbox:
+            sandbox_exec = shutil.which("sandbox-exec")
+            if not sandbox_exec:
+                raise SystemExit("sandbox-exec is required to verify the macOS offline OCR route")
+            arguments = [sandbox_exec, "-p", "(version 1)(allow default)(deny network*)", *arguments]
+
+        rule_names = []
+        if firewall:
+            if os.name != "nt":
+                raise SystemExit("Windows Firewall OCR smoke must run on Windows")
+            prefix = "LocalwrightOcr" + uuid.uuid4().hex
+            # OCR CLI arguments end with settings; the executable is argv[0].
+            app_path = Path(arguments[0]).resolve()
+            engine_path = app_path.parent / "engines" / "tesseract" / "tesseract.exe"
+            if not engine_path.is_file():
+                raise SystemExit("Packaged private Tesseract executable is missing")
+            powershell = (
+                "$ErrorActionPreference='Stop'; "
+                f"New-NetFirewallRule -Name '{prefix}-app' -DisplayName '{prefix}-app' "
+                f"-Direction Outbound -Action Block -Profile Any -Program '{str(app_path).replace(chr(39), chr(39)*2)}' | Out-Null; "
+                f"New-NetFirewallRule -Name '{prefix}-engine' -DisplayName '{prefix}-engine' "
+                f"-Direction Outbound -Action Block -Profile Any -Program '{str(engine_path.resolve()).replace(chr(39), chr(39)*2)}' | Out-Null"
+            )
+            subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", powershell], check=True, capture_output=True, text=True)
+            rule_names = [prefix + "-app", prefix + "-engine"]
+        try:
+            result = subprocess.run(
+                arguments,
+                cwd=directory,
+                env={"PATH": os.defpath, "LC_ALL": "C"},
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+                timeout=90,
+            )
+        finally:
+            if rule_names:
+                cleanup = "; ".join(
+                    f"Get-NetFirewallRule -Name '{name}' -ErrorAction SilentlyContinue | Remove-NetFirewallRule"
+                    for name in rule_names
+                )
+                subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cleanup],
+                    check=True, capture_output=True, text=True,
+                )
         if result.returncode:
             raise SystemExit(f"Packaged OCR command failed: {result.stderr.strip()}")
         if tracer:
@@ -200,8 +244,11 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--ocr-pack", type=Path, help="reviewed matching Linux Tesseract pack directory")
     args = parser.parse_args()
-    if args.ocr_pack and "linux" not in args.target:
-        parser.error("OCR portable previews currently support Linux targets only")
+    if args.ocr_pack and args.target not in {
+        "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu",
+        "aarch64-apple-darwin", "x86_64-pc-windows-msvc",
+    }:
+        parser.error("OCR portable previews require a target with a native private engine pack builder")
 
     validate_host(args.target)
     name = CFG["name"]

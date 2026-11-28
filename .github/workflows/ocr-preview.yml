@@ -13,21 +13,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  linux-offline-ocr:
+  offline-ocr:
     if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ocr-validation'))
-    name: Linux ${{ matrix.arch }} private OCR preview
+    name: ${{ matrix.label }} private OCR preview
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: ubuntu-24.04
-            arch: x64
+            label: Linux x64
+            arch: X64
             target: x86_64-unknown-linux-gnu
           - runner: ubuntu-24.04-arm
-            arch: arm64
+            label: Linux ARM64
+            arch: ARM64
             target: aarch64-unknown-linux-gnu
-    timeout-minutes: 90
+          - runner: macos-15
+            label: macOS Apple Silicon
+            arch: ARM64
+            target: aarch64-apple-darwin
+            vcpkg_triplet: arm64-osx
+          - runner: windows-2025
+            label: Windows x64
+            arch: X64
+            target: x86_64-pc-windows-msvc
+            vcpkg_triplet: x64-windows-static
+          - runner: windows-11-arm
+            label: Windows ARM64
+            arch: ARM64
+            target: aarch64-pc-windows-msvc
+            vcpkg_triplet: arm64-windows-static
     env:
       CARGO_TERM_COLOR: always
     steps:
@@ -35,7 +52,21 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install pinned-engine build and native GUI prerequisites
+      - name: Verify native runner architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: test "$RUNNER_ARCH" = "$EXPECTED_ARCH"
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: runner.os != 'Linux'
+        with:
+          repository: microsoft/vcpkg
+          ref: ef7dbf94b9198bc58f45951adcf1f041fcbc5ea0
+          path: .tools/vcpkg
+          persist-credentials: false
+
+      - name: Install Linux pinned-engine build and native GUI prerequisites
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -44,10 +75,28 @@ jobs:
             libleptonica-dev libpng-dev libjpeg-dev libtiff-dev libgif-dev \
             libwebp-dev libopenjp2-7-dev zlib1g-dev libzstd-dev liblzma-dev
 
+      - name: Bootstrap pinned native dependency builder
+        if: runner.os != 'Linux'
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE/.tools/vcpkg"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            root="$(cygpath -m "$root")"
+            cmd.exe /c "${root//\//\\}\\bootstrap-vcpkg.bat -disableMetrics"
+          else
+            "$root/bootstrap-vcpkg.sh" -disableMetrics
+          fi
+          echo "VCPKG_ROOT=$root" >> "$GITHUB_ENV"
+
       - name: Build and verify pinned Tesseract and English model pack
         run: |
           export OCR_PACK="$RUNNER_TEMP/document-ocr-pack/engines/tesseract"
-          python3 packaging/build_ocr_pack.py --target "${{ matrix.target }}" --output "$OCR_PACK"
+          if [[ -n "${{ matrix.vcpkg_triplet }}" ]]; then
+            python3 packaging/build_ocr_pack.py --target "${{ matrix.target }}" \
+              --output "$OCR_PACK" --vcpkg-root "$VCPKG_ROOT"
+          else
+            python3 packaging/build_ocr_pack.py --target "${{ matrix.target }}" --output "$OCR_PACK"
+          fi
           echo "OCR_PACK=$OCR_PACK" >> "$GITHUB_ENV"
           cat "${OCR_PACK%/tesseract}/ocr-build-pins.env"
 
@@ -73,17 +122,21 @@ jobs:
 
       - name: Package, extract and smoke-test offline OCR
         env:
-          DOCUMENT_OCR_REQUIRE_NETWORK_TRACE: "1"
+          DOCUMENT_OCR_REQUIRE_NETWORK_TRACE: ${{ (startsWith(matrix.target, 'x86_64-unknown-linux') || startsWith(matrix.target, 'aarch64-unknown-linux')) && '1' || '0' }}
+          DOCUMENT_OCR_REQUIRE_MAC_SANDBOX: ${{ startsWith(matrix.target, 'aarch64-apple') && '1' || '0' }}
+          DOCUMENT_OCR_REQUIRE_WINDOWS_FIREWALL: ${{ (startsWith(matrix.target, 'x86_64-pc-windows') || startsWith(matrix.target, 'aarch64-pc-windows')) && '1' || '0' }}
         run: |
+          binary="target/${{ matrix.target }}/release/document-studio"
+          if [[ "${{ runner.os }}" == "Windows" ]]; then binary="$binary.exe"; fi
           python3 packaging/portable.py \
             --target "${{ matrix.target }}" \
-            --binary "target/${{ matrix.target }}/release/document-studio" \
+            --binary "$binary" \
             --ocr-pack "$OCR_PACK" \
             --output dist/preview-ocr
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: document-studio-private-ocr-preview-linux-${{ matrix.arch }}
+          name: document-studio-private-ocr-preview-${{ matrix.target }}
           path: dist/preview-ocr/
           if-no-files-found: error
           retention-days: 14
