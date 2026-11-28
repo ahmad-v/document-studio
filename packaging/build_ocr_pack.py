@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import tarfile
@@ -87,12 +88,17 @@ def build_static_native(source: Path, prefix: Path, build: Path, vcpkg_root: Pat
         item = line.strip().split()
         if not item or ":" not in item[0]:
             continue
-        name, actual_triplet = item[0].split(":", 1)
+        package_spec, actual_triplet = item[0].split(":", 1)
+        # `vcpkg list` includes activated features like `libwebp[libwebpmux]:arm64-osx`;
+        # the installed license notice is package-level.
+        name = package_spec.split("[", 1)[0]
         if actual_triplet != triplet:
             continue
+        if not re.fullmatch(r"[A-Za-z0-9_.+-]{1,80}", name):
+            raise RuntimeError(f"Pinned vcpkg returned an invalid package name: {name!r}")
         version = item[1] if len(item) > 1 else "unknown"
         license_file = installed / "share" / name / "copyright"
-        if not license_file.is_file():
+        if license_file.is_symlink() or not license_file.is_file() or not 0 < license_file.stat().st_size <= 2 * 1024 * 1024:
             raise RuntimeError(f"Pinned vcpkg dependency {name} has no packaged copyright notice")
         dependencies[name] = version
         notices[name] = license_file
