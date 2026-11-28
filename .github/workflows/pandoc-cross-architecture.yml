@@ -1,6 +1,13 @@
 name: Private Pandoc native architecture packs
 
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/pandoc-cross-architecture.yml'
+      - 'packaging/pandoc_engine.py'
+      - 'packaging/test_pandoc_engine.py'
+      - 'docs/PANDOC_ENGINE.md'
   workflow_dispatch:
 
 permissions:
@@ -16,6 +23,7 @@ concurrency:
 
 jobs:
   native-packs:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     name: Pandoc 3.14 ${{ matrix.label }} native pack
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
