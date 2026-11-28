@@ -49,10 +49,10 @@
     },
     {
       "operation": "ocr-pdf",
-      "description": "Rasterize and create an English searchable copy of up to 20 PDF pages using the hash-verified private OCR engine; original structure is not retained",
+      "description": "Create a searchable raster-page PDF from a 1–20-page source using the private English OCR pack. Optional JSON {\"pages\":[2,4]} selects unique 1-based pages in output order; blank processes all pages. Original structure is not retained.",
       "status": "implemented-unverified",
       "targets": [],
-      "fixture_status": "Bounded source and output code paths added; offline pack, rendered OCR, native architecture and clean-install verification pending"
+      "fixture_status": "Selected page parsing tests (defaults, order, duplicates, invalid bounds, size and unknown-key rejection) pass locally with OCR feature. Packaged render/OCR integration and Linux x64/ARM64 offline bundle verification pending."
     },
     {
       "operation": "ocr-png",

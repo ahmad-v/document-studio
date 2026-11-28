@@ -93,34 +93,104 @@ def stage_ocr(source, bundle, target):
 
 def smoke_ocr(command, directory):
     fixture = R / "tests/fixtures/ocr-english.png"
-    network_trace = directory / "ocr-network.trace"
-    arguments = [command, "--cli", "ocr-png", fixture]
     tracer = shutil.which("strace")
     if os.environ.get("DOCUMENT_OCR_REQUIRE_NETWORK_TRACE") == "1" and not tracer:
         raise SystemExit("strace is required for the offline OCR smoke check")
-    if tracer:
-        arguments = [
-            tracer, "-f", "-qq", "-e", "trace=network", "-o", str(network_trace), *arguments
-        ]
-    result = subprocess.run(
-        arguments,
+
+    def offline_cli(arguments, name):
+        network_trace = directory / f"{name}-network.trace"
+        if tracer:
+            arguments = [
+                tracer,
+                "-f",
+                "-qq",
+                "-e",
+                "trace=network",
+                "-o",
+                str(network_trace),
+                *arguments,
+            ]
+        result = subprocess.run(
+            arguments,
+            cwd=directory,
+            env={"PATH": os.defpath, "LC_ALL": "C"},
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            timeout=90,
+        )
+        if result.returncode:
+            raise SystemExit(f"Packaged OCR command failed: {result.stderr.strip()}")
+        if tracer:
+            trace = network_trace.read_text(encoding="utf-8")
+            if any(call in trace for call in ("socket(", "connect(", "sendto(", "sendmsg(")):
+                raise SystemExit("Packaged OCR attempted a network syscall during its offline smoke test")
+            network_trace.unlink()
+        try:
+            return json.loads(result.stdout)
+        except json.JSONDecodeError as error:
+            raise SystemExit("Packaged OCR command returned invalid JSON") from error
+
+    result = offline_cli([command, "--cli", "ocr-png", fixture], "ocr-png")
+    if result["preview"].strip() != "LOCAL DOCUMENT OCR":
+        raise SystemExit("Packaged OCR did not recognize the reference text")
+
+    source_pdf = R / "tests/fixtures/two-pages.pdf"
+    selected_pdf = directory / "selected-page.pdf"
+    created = offline_cli(
+        [
+            command,
+            "--cli",
+            "ocr-pdf",
+            str(source_pdf),
+            str(selected_pdf),
+            '{"pages":[2]}',
+        ],
+        "ocr-selected-page",
+    )
+    if not selected_pdf.is_file() or "searchable PDF" not in created["preview"]:
+        raise SystemExit("Packaged OCR did not create the selected-page searchable PDF")
+    properties = offline_cli(
+        [command, "--cli", "pdf-info", str(selected_pdf), "", ""],
+        "ocr-selected-page-properties",
+    )
+    if json.loads(properties["preview"])["pages"] != 1:
+        raise SystemExit("Selected-page OCR output does not contain exactly one page")
+    extracted = offline_cli(
+        [command, "--cli", "pdf-text", str(selected_pdf), "", ""],
+        "ocr-selected-page-text",
+    )["preview"]
+    normalized_text = " ".join(extracted.casefold().split())
+    if "page" not in normalized_text or "one" in normalized_text.split():
+        raise SystemExit("Selected-page OCR output did not contain only the requested page text")
+
+    def file_sha256(path):
+        with path.open("rb") as source:
+            return hashlib.file_digest(source, "sha256").hexdigest()
+
+    source_before = file_sha256(source_pdf)
+    before = file_sha256(selected_pdf)
+    retry = subprocess.run(
+        [
+            command,
+            "--cli",
+            "ocr-pdf",
+            str(source_pdf),
+            str(selected_pdf),
+            '{"pages":[2]}',
+        ],
         cwd=directory,
         env={"PATH": os.defpath, "LC_ALL": "C"},
         capture_output=True,
         text=True,
         encoding="utf-8",
         check=False,
-        timeout=55,
+        timeout=30,
     )
-    if result.returncode:
-        raise SystemExit(f"Packaged OCR failed its reference fixture: {result.stderr.strip()}")
-    if json.loads(result.stdout)["preview"].strip() != "LOCAL DOCUMENT OCR":
-        raise SystemExit("Packaged OCR did not recognize the reference text")
-    if tracer:
-        trace = network_trace.read_text(encoding="utf-8")
-        if any(call in trace for call in ("socket(", "connect(", "sendto(", "sendmsg(")):
-            raise SystemExit("Packaged OCR attempted a network syscall during its offline smoke test")
-        network_trace.unlink()
+    after = file_sha256(selected_pdf)
+    if retry.returncode == 0 or before != after or source_before != file_sha256(source_pdf):
+        raise SystemExit("Packaged OCR did not preserve the existing selected-page output")
 
 
 def main():
