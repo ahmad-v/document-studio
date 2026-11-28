@@ -4,17 +4,34 @@ on:
   pull_request:
     types: [labeled]
   workflow_dispatch:
+    inputs:
+      target:
+        description: Run all OCR targets or one target for focused correction
+        type: choice
+        options:
+          - all
+          - x86_64-unknown-linux-gnu
+          - aarch64-unknown-linux-gnu
+          - aarch64-apple-darwin
+          - x86_64-pc-windows-msvc
+          - aarch64-pc-windows-msvc
+        default: all
+        required: false
 
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
-  group: document-ocr-preview-${{ github.ref }}
-  cancel-in-progress: true
+  group: document-ocr-preview-${{ github.ref }}-${{ inputs.target || 'selected' }}
+  cancel-in-progress: false
 
 jobs:
   offline-ocr:
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ocr-validation'))
+    if: (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == matrix.target)) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ocr-validation'))
     name: ${{ matrix.label }} private OCR preview
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
