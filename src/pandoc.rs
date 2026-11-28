@@ -4,7 +4,7 @@
 
 use localwright_core::{
     engine::{EngineInvocation, EngineRuntime},
-    read_bounded, write_bytes, Capability, Error, ErrorKind, Job, Outcome, Result,
+    read_bounded, write_bytes, Error, ErrorKind, Job, Outcome, Result,
 };
 use serde::Deserialize;
 use std::{io::Cursor, path::Path};
@@ -16,6 +16,47 @@ const MAX_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_CONTAINER_ENTRIES: usize = 4096;
 const MAX_CONTAINER_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_CONTAINER_EXPANDED_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Accept a practical BCP 47 subset: language, optional script and region, then
+/// zero or more variant subtags. Extension and private-use subtags are excluded
+/// because this operation only writes document metadata and does not negotiate locales.
+fn valid_language_tag(language: &str) -> bool {
+    if language.is_empty() || language.len() > 35 || !language.is_ascii() {
+        return false;
+    }
+    let subtags: Vec<&str> = language.split('-').collect();
+    if subtags.iter().any(|part| part.is_empty()) {
+        return false;
+    }
+    let alpha = |part: &str| part.bytes().all(|byte| byte.is_ascii_alphabetic());
+    let alphanumeric = |part: &str| part.bytes().all(|byte| byte.is_ascii_alphanumeric());
+    let primary = subtags[0];
+    if !(2..=3).contains(&primary.len()) || !alpha(primary) {
+        return false;
+    }
+    let mut index = 1;
+    if subtags
+        .get(index)
+        .is_some_and(|part| part.len() == 4 && alpha(part))
+    {
+        index += 1;
+    }
+    if subtags.get(index).is_some_and(|part| {
+        (part.len() == 2 && alpha(part))
+            || (part.len() == 3 && part.bytes().all(|byte| byte.is_ascii_digit()))
+    }) {
+        index += 1;
+    }
+    let mut variants = std::collections::BTreeSet::new();
+    for part in subtags.iter().skip(index) {
+        let valid_variant = ((5..=8).contains(&part.len()) && alphanumeric(part))
+            || (part.len() == 4 && part.as_bytes()[0].is_ascii_digit() && alphanumeric(part));
+        if !valid_variant || !variants.insert(part.to_ascii_lowercase()) {
+            return false;
+        }
+    }
+    true
+}
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -85,16 +126,9 @@ fn metadata(parameter: &str) -> Result<ConversionMetadata> {
         }
     }
     if let Some(language) = &values.language {
-        if language.is_empty()
-            || language.len() > 35
-            || !language
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-            || language.starts_with('-')
-            || language.ends_with('-')
-        {
+        if !valid_language_tag(language) {
             return Err(Error::input(
-                "Language must be a short BCP 47-style ASCII tag such as en or en-US",
+                "Language must use a supported BCP 47 tag: language, optional script and region, then unique variant subtags (for example en, en-GB or zh-Hant-TW)",
             ));
         }
     }
@@ -263,6 +297,37 @@ mod tests {
         assert!(args.iter().any(|value| value == "--metadata=lang:en-GB"));
         assert_eq!(args.last().map(String::as_str), Some("-"));
         assert!(metadata(r#"{"language":"en--US"}"#).is_err());
+        for valid in [
+            "en",
+            "en-GB",
+            "zh-Hant-TW",
+            "de-CH-1901",
+            "sr-Latn-RS",
+            "en-ABCD",
+        ] {
+            assert!(
+                metadata(&format!(r#"{{"language":"{valid}"}}"#)).is_ok(),
+                "{valid}"
+            );
+        }
+        for invalid in [
+            "-en",
+            "en-",
+            "en--US",
+            "en-US-",
+            "e-US",
+            "en-Latn-ABCD",
+            "en-US-123",
+            "en-US-us",
+            "en_US",
+            "en-üS",
+            "en-US-variant-variant",
+        ] {
+            assert!(
+                metadata(&format!(r#"{{"language":"{invalid}"}}"#)).is_err(),
+                "{invalid}"
+            );
+        }
         assert!(metadata(r#"{"external_filter":"/tmp/filter"}"#).is_err());
         assert!(metadata(&format!("{{\"title\":\"{}\"}}", "x".repeat(300))).is_err());
     }
