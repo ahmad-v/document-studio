@@ -28,3 +28,5 @@ Nothing is verified on a native target. The machine-readable registry is a devel
 | pdf-merge | Experimental two-document page-only merge | implemented-unverified |
 
 See section 04-07 and 10 of the master specification for complete targets.
+
+| ocr-pdf | PDF input of 1–20 pages; optional `{"pages":[2,4]}` selects unique 1-based source pages in output order. Emits a searchable raster-page PDF using the private English OCR pack | Selection validation tests pass locally with OCR feature; end-to-end selected-page OCR pack workflow pending hosted verification |

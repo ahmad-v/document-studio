@@ -5,6 +5,7 @@ use localwright_core::{
     Capability,
 };
 use localwright_core::{read_bounded, Error, ErrorKind, Job, Result};
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -22,6 +23,41 @@ const MAX_TEXT: u64 = 4 * 1024 * 1024;
 const MAX_PIXELS: u64 = 16_000_000;
 const MAX_PDF_PAGES: usize = 20;
 const MAX_SEARCHABLE_PDF_BYTES: usize = 128 * 1024 * 1024;
+const MAX_PAGE_SELECTION_BYTES: usize = 1024;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PdfPageSelection {
+    pages: Vec<usize>,
+}
+
+fn selected_pdf_pages(parameter: &str, page_count: usize) -> Result<Vec<usize>> {
+    if parameter.len() > MAX_PAGE_SELECTION_BYTES {
+        return Err(Error::new(
+            ErrorKind::Limit,
+            "OCR page selection is limited to 1 KiB",
+        ));
+    }
+    if parameter.trim().is_empty() {
+        return Ok((0..page_count).collect());
+    }
+    let selection: PdfPageSelection = serde_json::from_str(parameter)
+        .map_err(|_| Error::input("OCR page selection must be JSON: {\"pages\":[1,3]}"))?;
+    if selection.pages.is_empty() || selection.pages.len() > MAX_PDF_PAGES {
+        return Err(Error::input(format!(
+            "Choose between 1 and {MAX_PDF_PAGES} PDF pages"
+        )));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for page in &selection.pages {
+        if *page == 0 || *page > page_count || !seen.insert(*page) {
+            return Err(Error::input(format!(
+                "Selected PDF pages must be unique numbers from 1 through {page_count}"
+            )));
+        }
+    }
+    Ok(selection.pages.into_iter().map(|page| page - 1).collect())
+}
 
 fn validate_pdf_page_count(pages: usize) -> Result<()> {
     if pages == 0 || pages > MAX_PDF_PAGES {
@@ -171,11 +207,12 @@ pub fn searchable_pdf(input: &Path, job: &Job) -> Result<Vec<u8>> {
 
 /// Render a bounded number of PDF pages and create a searchable, raster-page PDF.
 /// The original PDF is never modified; page annotations, forms and bookmarks are not retained.
-pub fn searchable_pdf_document(input: &Path, job: &Job) -> Result<Vec<u8>> {
+pub fn searchable_pdf_document(input: &Path, parameter: &str, job: &Job) -> Result<Vec<u8>> {
     let source = read_bounded(input, crate::pdf_workspace::MAX_DOCUMENT_BYTES)?;
     let inspected = crate::load_pdf_bytes(&source)?;
     let page_count = inspected.get_pages().len();
     validate_pdf_page_count(page_count)?;
+    let selected_pages = selected_pdf_pages(parameter, page_count)?;
 
     let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         hayro::hayro_syntax::Pdf::new(source)
@@ -192,9 +229,12 @@ pub fn searchable_pdf_document(input: &Path, job: &Job) -> Result<Vec<u8>> {
     let scratch = tempfile::tempdir()?;
     let mut combined = None;
     let mut generated_bytes = 0usize;
-    for (index, page) in pages.iter().enumerate() {
+    for (output_index, source_index) in selected_pages.iter().enumerate() {
         job.check()?;
-        let page_number = index + 1;
+        let page_number = source_index + 1;
+        let page = pages
+            .get(*source_index)
+            .ok_or_else(|| Error::input("Selected PDF page is unavailable to the renderer"))?;
         let pixels = crate::render_page_bitmap(
             page,
             page_number,
@@ -230,7 +270,7 @@ pub fn searchable_pdf_document(input: &Path, job: &Job) -> Result<Vec<u8>> {
             Some(previous) => crate::merge(previous, document, job)?,
             None => document,
         });
-        job.progress(page_number as u64, page_count as u64);
+        job.progress(output_index as u64 + 1, selected_pages.len() as u64);
     }
 
     let mut output = Vec::new();
@@ -499,6 +539,34 @@ fn run_direct(
 #[cfg(all(test, not(target_os = "windows")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selected_pdf_pages_default_all_and_preserve_explicit_order() {
+        assert_eq!(selected_pdf_pages("", 3).unwrap(), vec![0, 1, 2]);
+        assert_eq!(selected_pdf_pages("  ", 3).unwrap(), vec![0, 1, 2]);
+        assert_eq!(
+            selected_pdf_pages(r#"{"pages":[3,1]}"#, 3).unwrap(),
+            vec![2, 0]
+        );
+    }
+
+    #[test]
+    fn selected_pdf_pages_reject_ambiguous_or_unbounded_selection() {
+        for parameter in [
+            r#"{"pages":[]}"#,
+            r#"{"pages":[0]}"#,
+            r#"{"pages":[4]}"#,
+            r#"{"pages":[1,1]}"#,
+            r#"{"pages":[1],"all":true}"#,
+        ] {
+            assert!(selected_pdf_pages(parameter, 3).is_err(), "{parameter}");
+        }
+        let too_many =
+            serde_json::json!({"pages": (1..=MAX_PDF_PAGES + 1).collect::<Vec<_>>()}).to_string();
+        assert!(selected_pdf_pages(&too_many, 100).is_err());
+        assert!(selected_pdf_pages(&" ".repeat(MAX_PAGE_SELECTION_BYTES + 1), 3).is_err());
+        assert!(selected_pdf_pages("not-json", 3).is_err());
+    }
 
     #[test]
     fn runtime_descriptor_is_hash_pinned_and_detects_pack_changes() {

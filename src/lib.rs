@@ -54,7 +54,7 @@ pub const OPERATIONS:&[Operation]=&[
  #[cfg(feature="ocr")]
  Operation{id:"ocr-png-pdf",label:"Searchable PDF from PNG",hint:"Create a new one-page PDF with the original image and a recognized English text layer."},
  #[cfg(feature="ocr")]
- Operation{id:"ocr-pdf",label:"Create searchable PDF copy",hint:"Render and OCR 1–20 PDF pages with the private English OCR pack. Creates a new raster-page PDF with a searchable text layer; annotations, forms, bookmarks and document metadata are not retained."}];
+ Operation{id:"ocr-pdf",label:"Create searchable PDF copy",hint:r#"Render and OCR 1–20 PDF pages with the private English OCR pack. Optional JSON parameter selects pages in output order, for example {"pages":[2,4]}; blank selects all pages. Creates a new raster-page PDF with a searchable text layer; annotations, forms, bookmarks and document metadata are not retained."#}];
 fn err(e: impl std::fmt::Display) -> Error {
     Error::input(e.to_string())
 }
@@ -608,7 +608,7 @@ pub fn handle(r: Request, j: Job) -> Result<Outcome> {
         #[cfg(feature = "ocr")]
         "ocr-pdf" => {
             extension(&r.output, "pdf")?;
-            let pdf = ocr::searchable_pdf_document(&r.input, &j)?;
+            let pdf = ocr::searchable_pdf_document(&r.input, &r.parameter, &j)?;
             j.check()?;
             write_bytes(&r.output, &pdf)?;
             written = Some(r.output);
