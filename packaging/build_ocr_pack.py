@@ -61,6 +61,8 @@ def build_static_native(source: Path, prefix: Path, build: Path, vcpkg_root: Pat
     if not vcpkg_root.is_dir() or not (vcpkg_root / "scripts/buildsystems/vcpkg.cmake").is_file():
         raise RuntimeError("A bootstrapped, pinned vcpkg checkout is required for this native pack")
     vcpkg_exe = vcpkg_root / ("vcpkg.exe" if os.name == "nt" else "vcpkg")
+    if not vcpkg_exe.is_file():
+        raise RuntimeError(f"The pinned vcpkg bootstrap did not create its executable: {vcpkg_exe}")
     checkout = run(["git", "-C", str(vcpkg_root), "rev-parse", "HEAD"])
     if checkout != VCPKG_COMMIT:
         raise RuntimeError(f"vcpkg checkout {checkout} differs from the pinned baseline {VCPKG_COMMIT}")
