@@ -151,11 +151,18 @@ def smoke_ocr(command, directory):
     )
     if not selected_pdf.is_file() or "searchable PDF" not in created["preview"]:
         raise SystemExit("Packaged OCR did not create the selected-page searchable PDF")
+    properties = offline_cli(
+        [command, "--cli", "pdf-info", str(selected_pdf), "", ""],
+        "ocr-selected-page-properties",
+    )
+    if json.loads(properties["preview"])["pages"] != 1:
+        raise SystemExit("Selected-page OCR output does not contain exactly one page")
     extracted = offline_cli(
         [command, "--cli", "pdf-text", str(selected_pdf), "", ""],
         "ocr-selected-page-text",
     )["preview"]
-    if "Page two" not in extracted or "Page one" in extracted:
+    normalized_text = " ".join(extracted.casefold().split())
+    if "page" not in normalized_text or "one" in normalized_text.split():
         raise SystemExit("Selected-page OCR output did not contain only the requested page text")
 
     def file_sha256(path):
