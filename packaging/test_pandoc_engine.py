@@ -5,6 +5,7 @@ import io
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 MODULE_SPEC = importlib.util.spec_from_file_location(
@@ -70,6 +71,41 @@ class PandocPackTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "regular file"):
             PACKER.extract_binary(self.archive, destination)
         self.assertFalse(destination.exists())
+
+    def test_stages_a_hash_pinned_windows_zip_with_platform_executable_path(self):
+        target = "x86_64-pc-windows-msvc"
+        spec = PACKER.TARGETS[target]
+        archive_path = self.root / "pandoc-windows.zip"
+        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(spec["member"], self.binary)
+        pack = PACKER.create_pack(
+            archive_path,
+            self.root / "windows-pack",
+            self.source_archive,
+            archive_size=archive_path.stat().st_size,
+            archive_sha256=PACKER.digest(archive_path),
+            source_size=self.source_archive.stat().st_size,
+            source_sha256=PACKER.digest(self.source_archive),
+            target=target,
+        )
+        executable = pack / spec["executable"]
+        self.assertEqual(executable.read_bytes(), self.binary)
+        manifest = (pack / "engines/manifest.json").read_text()
+        self.assertIn("engines/pandoc/bin/pandoc.exe", manifest)
+        PACKER.verify_pack(pack, PACKER.digest(executable), PACKER.digest(self.source_archive), target)
+
+    def test_rejects_zip_symlink_executable(self):
+        target = "aarch64-apple-darwin"
+        spec = PACKER.TARGETS[target]
+        archive_path = self.root / "pandoc-mac.zip"
+        info = zipfile.ZipInfo(spec["member"])
+        info.create_system = 3
+        info.external_attr = (0o120777 << 16)
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            archive.writestr(info, b"../../outside")
+        with self.assertRaisesRegex(ValueError, "regular file"):
+            PACKER.extract_binary(archive_path, self.root / "unsafe", target)
+        self.assertFalse((self.root / "unsafe").exists())
 
 
 if __name__ == "__main__":
