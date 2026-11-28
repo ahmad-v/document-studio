@@ -99,6 +99,13 @@ class PandocPackTests(unittest.TestCase):
         # archive; this guard prevents an accidentally undersized unzip cap.
         self.assertGreaterEqual(PACKER.MAX_BINARY_BYTES, 240_978_696)
 
+    def test_license_notice_hash_is_independent_of_checkout_newlines(self):
+        canonical = b"Copyright line one\nCopyright line two\n"
+        expected = hashlib.sha256(canonical).hexdigest()
+        notice = self.root / "COPYING.md"
+        notice.write_bytes(b"Copyright line one\r\nCopyright line two\r\n")
+        self.assertEqual(PACKER.verified_notice_bytes(notice, expected), canonical)
+
     def test_rejects_zip_symlink_executable(self):
         target = "aarch64-apple-darwin"
         spec = PACKER.TARGETS[target]

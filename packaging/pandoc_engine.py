@@ -70,6 +70,16 @@ def digest(path):
     return result.hexdigest()
 
 
+def verified_notice_bytes(path, expected_sha256):
+    """Verify pinned UTF-8 text notices independent of checkout line endings."""
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Pandoc redistribution notice must be a regular file")
+    normalized = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    if hashlib.sha256(normalized).hexdigest() != expected_sha256:
+        raise ValueError(f"Pandoc redistribution notice failed verification: {path.name}")
+    return normalized
+
+
 def descriptor(binary_sha256, target=DEFAULT_TARGET, source_sha256=SOURCE_SHA256):
     spec = TARGETS[target]
     executable = spec["executable"]
@@ -233,9 +243,7 @@ def create_pack(
         for name in ("COPYING.md", "COPYRIGHT"):
             source = ROOT / "packaging" / "pandoc" / name
             expected = COPYING_SHA256 if name == "COPYING.md" else COPYRIGHT_SHA256
-            if not source.is_file() or digest(source) != expected:
-                raise ValueError(f"Checked-in Pandoc redistribution notice failed verification: {name}")
-            shutil.copyfile(source, notice_dir / name)
+            (notice_dir / name).write_bytes(verified_notice_bytes(source, expected))
         shutil.copyfile(source_archive, notice_dir / SOURCE_ASSET)
         verify_pack(destination, executable_hash, source_sha256, target)
         return destination
