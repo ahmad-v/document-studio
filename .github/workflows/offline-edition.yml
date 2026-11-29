@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/offline-edition.yml'
       - 'packaging/offline_edition.py'
+      - 'packaging/offline_matrix.py'
       - 'packaging/build_ocr_pack.py'
       - 'packaging/pandoc_engine.py'
       - 'packaging/portable.py'
@@ -46,6 +47,10 @@ jobs:
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
       - id: select
         env:
           INPUT_TARGET: ${{ inputs.target || 'all' }}

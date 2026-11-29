@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -24,6 +25,22 @@ SUPPORTED_TARGETS = frozenset({
     "aarch64-apple-darwin",
     "x86_64-pc-windows-msvc",
 })
+
+
+def write_bundle_zip(bundle: Path, archive: Path) -> None:
+    """Write a reproducible ZIP that remains valid for pre-1980 source mtimes."""
+    with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=6) as output_zip:
+        for path in sorted(bundle.rglob("*")):
+            if path.is_symlink():
+                raise ValueError(f"Offline bundle must not contain symlinks: {path.relative_to(bundle)}")
+            if not path.is_file():
+                continue
+            info = zipfile.ZipInfo(path.relative_to(bundle.parent).as_posix(), (1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3
+            info.external_attr = (stat.S_IFREG | (path.stat().st_mode & 0o777)) << 16
+            with path.open("rb") as source, output_zip.open(info, "w") as destination:
+                shutil.copyfileobj(source, destination, length=1024 * 1024)
 
 
 def copy_pack_files(source: Path, bundle: Path) -> None:
@@ -206,10 +223,7 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
         extracted.mkdir()
         if "windows" in target or "apple" in target:
             archive = root / f"document-studio-{target}-offline-engines-unsigned.zip"
-            with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=6) as output_zip:
-                for path in sorted(bundle.rglob("*")):
-                    if path.is_file():
-                        output_zip.write(path, path.relative_to(root).as_posix())
+            write_bundle_zip(bundle, archive)
             with zipfile.ZipFile(archive) as input_zip:
                 bad = input_zip.testzip()
                 if bad:

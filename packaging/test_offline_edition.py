@@ -1,11 +1,13 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from subprocess import CompletedProcess, TimeoutExpired
 from unittest.mock import patch
+import zipfile
 
-from offline_edition import build, copy_pack_files, run_offline, verify_pandoc_in_bundle
+from offline_edition import build, copy_pack_files, run_offline, verify_pandoc_in_bundle, write_bundle_zip
 from offline_matrix import matrix_for_event
 from pandoc_engine import TARGETS, descriptor, digest, provenance
 from package import CFG
@@ -13,6 +15,24 @@ from portable import private_ocr_executable
 
 
 class OfflineEditionTests(unittest.TestCase):
+    def test_bundle_zip_normalizes_pre_1980_file_timestamps(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = root / "document-studio"
+            bundle.mkdir()
+            payload = bundle / "payload.bin"
+            payload.write_bytes(b"offline payload")
+            os.utime(payload, (0, 0))
+            archive = root / "bundle.zip"
+
+            write_bundle_zip(bundle, archive)
+
+            with zipfile.ZipFile(archive) as result:
+                self.assertIsNone(result.testzip())
+                info = result.getinfo("document-studio/payload.bin")
+                self.assertEqual(info.date_time, (1980, 1, 1, 0, 0, 0))
+                self.assertEqual(result.read(info), b"offline payload")
+
     def test_private_engine_workflow_selects_native_pandoc_asset(self):
         workflow = (Path(__file__).parents[1] / ".github/workflows/offline-edition.yml").read_text(encoding="utf-8")
         self.assertIn("x86_64-unknown-linux-gnu) pandoc_asset=pandoc-3.14-linux-amd64.tar.gz", workflow)
@@ -40,9 +60,11 @@ class OfflineEditionTests(unittest.TestCase):
 
     def test_workflow_selects_focus_targets_before_expanding_native_matrix(self):
         workflow = (Path(__file__).parents[1] / ".github/workflows/offline-edition.yml").read_text(encoding="utf-8")
+        plan = workflow.split("  plan:", maxsplit=1)[1].split("  native-edition:", maxsplit=1)[0]
         self.assertIn("matrix: ${{ steps.select.outputs.matrix }}", workflow)
         self.assertIn("${{ fromJSON(needs.plan.outputs.matrix) }}", workflow)
         self.assertIn("packaging/offline_matrix.py", workflow)
+        self.assertLess(plan.index("actions/checkout@"), plan.index("packaging/offline_matrix.py"))
         self.assertNotIn("inputs.target == matrix.target", workflow)
 
     def test_focused_dispatch_matrix_contains_only_the_requested_native_target(self):
