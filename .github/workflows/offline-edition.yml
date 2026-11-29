@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/offline-edition.yml'
       - 'packaging/offline_edition.py'
+      - 'packaging/offline_matrix.py'
       - 'packaging/build_ocr_pack.py'
       - 'packaging/pandoc_engine.py'
       - 'packaging/portable.py'
@@ -15,6 +16,18 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
   workflow_dispatch:
+    inputs:
+      target:
+        description: Build every supported combined edition or one focused native target
+        type: choice
+        options:
+          - all
+          - x86_64-unknown-linux-gnu
+          - aarch64-unknown-linux-gnu
+          - aarch64-apple-darwin
+          - x86_64-pc-windows-msvc
+        default: all
+        required: false
 
 permissions:
   contents: read
@@ -28,29 +41,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  linux-native:
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'offline-edition-validation'))
+  plan:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'offline-edition-validation'))
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - id: select
+        env:
+          INPUT_TARGET: ${{ inputs.target || 'all' }}
+        run: |
+          set -euo pipefail
+          matrix="$(python3 packaging/offline_matrix.py "$GITHUB_EVENT_NAME" "$INPUT_TARGET")"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  native-edition:
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'offline-edition-validation'))
     name: ${{ matrix.name }} private OCR and Pandoc edition
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: Linux x64
-            runner: ubuntu-24.04
-            runner_arch: X64
-            target: x86_64-unknown-linux-gnu
-            artifact: linux-x64
-          - name: Linux ARM64
-            runner: ubuntu-24.04-arm
-            runner_arch: ARM64
-            target: aarch64-unknown-linux-gnu
-            artifact: linux-arm64
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     timeout-minutes: 180
     env:
       CARGO_TERM_COLOR: always
       BUILD_TARGET: ${{ matrix.target }}
-      DOCUMENT_OCR_REQUIRE_NETWORK_TRACE: "1"
+      DOCUMENT_OCR_REQUIRE_NETWORK_TRACE: ${{ contains(matrix.target, 'linux') && '1' || '0' }}
+      DOCUMENT_OCR_REQUIRE_MAC_SANDBOX: ${{ contains(matrix.target, 'apple') && '1' || '0' }}
+      DOCUMENT_OCR_REQUIRE_WINDOWS_FIREWALL: ${{ contains(matrix.target, 'windows') && '1' || '0' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -59,7 +82,16 @@ jobs:
       - name: Verify native runner architecture
         run: test "$RUNNER_ARCH" = "${{ matrix.runner_arch }}"
 
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: runner.os != 'Linux'
+        with:
+          repository: microsoft/vcpkg
+          ref: ef7dbf94b9198bc58f45951adcf1f041fcbc5ea0
+          path: .tools/vcpkg
+          persist-credentials: false
+
       - name: Install native OCR and GUI build prerequisites
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -67,6 +99,24 @@ jobs:
             libxkbcommon-dev libwayland-dev libasound2-dev libclang-dev \
             libleptonica-dev libpng-dev libjpeg-dev libtiff-dev libgif-dev \
             libwebp-dev libopenjp2-7-dev zlib1g-dev libzstd-dev liblzma-dev
+
+      - name: Install macOS OCR build prerequisites
+        if: runner.os == 'macOS'
+        run: brew install cmake pkg-config
+
+      - name: Bootstrap pinned vcpkg for macOS or Windows OCR dependencies
+        if: runner.os != 'Linux'
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE/.tools/vcpkg"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            export VCPKG_BOOTSTRAP="$(cygpath -w "$root/bootstrap-vcpkg.bat")"
+            root="$(cygpath -m "$root")"
+            powershell.exe -NoProfile -NonInteractive -Command '& $env:VCPKG_BOOTSTRAP -disableMetrics; exit $LASTEXITCODE'
+          else
+            "$root/bootstrap-vcpkg.sh" -disableMetrics
+          fi
+          echo "VCPKG_ROOT=$root" >> "$GITHUB_ENV"
 
       - name: Cache locked application dependencies
         uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
@@ -83,7 +133,11 @@ jobs:
       - name: Build pinned private Tesseract and English data
         run: |
           export OCR_PACK="$RUNNER_TEMP/document-ocr-pack/engines/tesseract"
-          python3 packaging/build_ocr_pack.py --target "$BUILD_TARGET" --output "$OCR_PACK"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            python3 packaging/build_ocr_pack.py --target "$BUILD_TARGET" --output "$OCR_PACK"
+          else
+            python3 packaging/build_ocr_pack.py --target "$BUILD_TARGET" --output "$OCR_PACK" --vcpkg-root "$VCPKG_ROOT"
+          fi
           source "${OCR_PACK%/tesseract}/ocr-build-pins.env"
           echo "OCR_PACK=$OCR_PACK" >> "$GITHUB_ENV"
           echo "DOCUMENT_OCR_TESSERACT_SHA256=$DOCUMENT_OCR_TESSERACT_SHA256" >> "$GITHUB_ENV"
@@ -95,6 +149,8 @@ jobs:
           case "$BUILD_TARGET" in
             x86_64-unknown-linux-gnu) pandoc_asset=pandoc-3.14-linux-amd64.tar.gz ;;
             aarch64-unknown-linux-gnu) pandoc_asset=pandoc-3.14-linux-arm64.tar.gz ;;
+            aarch64-apple-darwin) pandoc_asset=pandoc-3.14-arm64-macOS.zip ;;
+            x86_64-pc-windows-msvc) pandoc_asset=pandoc-3.14-windows-x86_64.zip ;;
             *) echo "Unsupported native Pandoc target: $BUILD_TARGET" >&2; exit 2 ;;
           esac
           archive="$RUNNER_TEMP/$pandoc_asset"
@@ -112,9 +168,11 @@ jobs:
 
       - name: Assemble, extract and verify complete offline development edition
         run: |
+          binary="target/$BUILD_TARGET/release/document-studio"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then binary="$binary.exe"; fi
           python3 packaging/offline_edition.py \
             --target "$BUILD_TARGET" \
-            --binary "target/$BUILD_TARGET/release/document-studio" \
+            --binary "$binary" \
             --pandoc-pack "$RUNNER_TEMP/pandoc-pack" \
             --ocr-pack "$OCR_PACK" \
             --output-dir dist/offline-edition

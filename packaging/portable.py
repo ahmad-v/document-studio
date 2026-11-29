@@ -110,6 +110,15 @@ def private_ocr_executable(application, target):
     return Path(application).parent / "engines" / "tesseract" / executable
 
 
+def mac_network_denied_profile(executables):
+    """Deny network access while allowing only the app's reviewed child engines."""
+    paths = sorted({str(Path(path).resolve()).replace("\\", "\\\\").replace('"', '\\"') for path in executables})
+    rules = ["(version 1)", "(allow default)", "(allow process-fork)"]
+    rules.extend(f'(allow process-exec (literal "{path}"))' for path in paths)
+    rules.append("(deny network*)")
+    return "".join(rules)
+
+
 def verify_extracted_ocr_pack(application, target):
     """Verify the model at the exact path the extracted application will use."""
     engine = private_ocr_executable(application, target)
@@ -186,7 +195,13 @@ def smoke_ocr(command, directory, target):
             sandbox_exec = shutil.which("sandbox-exec")
             if not sandbox_exec:
                 raise SystemExit("sandbox-exec is required to verify the macOS offline OCR route")
-            arguments = [sandbox_exec, "-p", "(version 1)(allow default)(deny network*)", *arguments]
+            engine_path = private_ocr_executable(command, target)
+            arguments = [
+                sandbox_exec,
+                "-p",
+                mac_network_denied_profile([command, engine_path]),
+                *arguments,
+            ]
 
         rule_names = []
         if firewall:

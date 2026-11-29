@@ -1,24 +1,202 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from subprocess import CompletedProcess, TimeoutExpired
+from unittest.mock import patch
+import zipfile
 
-from offline_edition import build, copy_pack_files, verify_pandoc_in_bundle
-from pandoc_engine import descriptor, digest, provenance
+from offline_edition import (
+    build,
+    copy_pack_files,
+    extract_bundle_zip,
+    run_offline,
+    verify_pandoc_in_bundle,
+    write_bundle_zip,
+)
+from offline_matrix import matrix_for_event
+from pandoc_engine import TARGETS, descriptor, digest, provenance
+from package import CFG
+from portable import private_ocr_executable
 
 
 class OfflineEditionTests(unittest.TestCase):
+    def test_bundle_zip_normalizes_pre_1980_file_timestamps(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = root / "document-studio"
+            bundle.mkdir()
+            payload = bundle / "payload.bin"
+            payload.write_bytes(b"offline payload")
+            os.utime(payload, (0, 0))
+            archive = root / "bundle.zip"
+
+            write_bundle_zip(bundle, archive)
+
+            with zipfile.ZipFile(archive) as result:
+                self.assertIsNone(result.testzip())
+                info = result.getinfo("document-studio/payload.bin")
+                self.assertEqual(info.date_time, (1980, 1, 1, 0, 0, 0))
+                self.assertEqual(result.read(info), b"offline payload")
+
+    @unittest.skipUnless(os.name == "posix", "Unix executable modes are POSIX-specific")
+    def test_extracted_bundle_restores_executable_modes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = root / "document-studio"
+            bundle.mkdir()
+            binary = bundle / "engines" / "tesseract" / "tesseract"
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"synthetic executable")
+            binary.chmod(0o755)
+            archive = root / "edition.zip"
+            write_bundle_zip(bundle, archive)
+            extracted = root / "extracted"
+            extracted.mkdir()
+
+            extract_bundle_zip(archive, extracted)
+
+            restored = extracted / "document-studio" / "engines" / "tesseract" / "tesseract"
+            self.assertEqual(restored.stat().st_mode & 0o777, 0o755)
+            self.assertTrue(os.access(restored, os.X_OK))
+
     def test_private_engine_workflow_selects_native_pandoc_asset(self):
         workflow = (Path(__file__).parents[1] / ".github/workflows/offline-edition.yml").read_text(encoding="utf-8")
         self.assertIn("x86_64-unknown-linux-gnu) pandoc_asset=pandoc-3.14-linux-amd64.tar.gz", workflow)
         self.assertIn("aarch64-unknown-linux-gnu) pandoc_asset=pandoc-3.14-linux-arm64.tar.gz", workflow)
         self.assertIn('"https://github.com/jgm/pandoc/releases/download/3.14/$pandoc_asset"', workflow)
 
-    def test_non_linux_target_is_not_advertised_as_combined_offline_edition(self):
+    def test_only_native_pandoc_targets_with_ocr_packaged_smokes_are_advertised(self):
+        from offline_edition import SUPPORTED_TARGETS
+
+        self.assertEqual(SUPPORTED_TARGETS, {
+            "x86_64-unknown-linux-gnu",
+            "aarch64-unknown-linux-gnu",
+            "aarch64-apple-darwin",
+            "x86_64-pc-windows-msvc",
+        })
+        self.assertNotIn("aarch64-pc-windows-msvc", SUPPORTED_TARGETS)
+
+    def test_native_pandoc_asset_selection_excludes_windows_arm64(self):
+        workflow = (Path(__file__).parents[1] / ".github/workflows/offline-edition.yml").read_text(encoding="utf-8")
+        self.assertIn("aarch64-apple-darwin) pandoc_asset=pandoc-3.14-arm64-macOS.zip", workflow)
+        self.assertIn("x86_64-pc-windows-msvc) pandoc_asset=pandoc-3.14-windows-x86_64.zip", workflow)
+        self.assertNotIn("aarch64-pc-windows-msvc) pandoc_asset=", workflow)
+        self.assertIn("DOCUMENT_OCR_REQUIRE_WINDOWS_FIREWALL", workflow)
+        self.assertIn("DOCUMENT_OCR_REQUIRE_MAC_SANDBOX", workflow)
+
+    def test_workflow_selects_focus_targets_before_expanding_native_matrix(self):
+        workflow = (Path(__file__).parents[1] / ".github/workflows/offline-edition.yml").read_text(encoding="utf-8")
+        plan = workflow.split("  plan:", maxsplit=1)[1].split("  native-edition:", maxsplit=1)[0]
+        self.assertIn("matrix: ${{ steps.select.outputs.matrix }}", workflow)
+        self.assertIn("${{ fromJSON(needs.plan.outputs.matrix) }}", workflow)
+        self.assertIn("packaging/offline_matrix.py", workflow)
+        self.assertLess(plan.index("actions/checkout@"), plan.index("packaging/offline_matrix.py"))
+        self.assertNotIn("inputs.target == matrix.target", workflow)
+
+    def test_focused_dispatch_matrix_contains_only_the_requested_native_target(self):
+        matrix = matrix_for_event("workflow_dispatch", "aarch64-apple-darwin")
+        self.assertEqual([entry["target"] for entry in matrix["include"]], ["aarch64-apple-darwin"])
+        self.assertEqual(matrix["include"][0]["runner"], "macos-15")
+
+    def test_dispatch_all_and_labeled_pull_request_include_supported_targets(self):
+        supported = [
+            "x86_64-unknown-linux-gnu",
+            "aarch64-unknown-linux-gnu",
+            "aarch64-apple-darwin",
+            "x86_64-pc-windows-msvc",
+        ]
+        self.assertEqual([entry["target"] for entry in matrix_for_event("workflow_dispatch", "all")["include"]], supported)
+        self.assertEqual([entry["target"] for entry in matrix_for_event("pull_request", "all")["include"]], supported)
+        with self.assertRaisesRegex(ValueError, "Unsupported focused target"):
+            matrix_for_event("workflow_dispatch", "aarch64-pc-windows-msvc")
+
+    def test_windows_offline_firewall_rules_are_per_executable_and_removed(self):
+        source = (Path(__file__).parents[1] / "packaging/offline_edition.py").read_text(encoding="utf-8")
+        self.assertIn("$programs[$i]", source)
+        self.assertIn("-Profile Domain,Private,Public", source)
+        self.assertIn("Remove-NetFirewallRule -Name", source)
+
+    def test_windows_firewall_rules_block_all_three_payload_executables_and_are_removed(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            with self.assertRaisesRegex(ValueError, "Linux targets only"):
-                build(root / "app.exe", root / "pandoc", root / "ocr", root / "out", "x86_64-pc-windows-msvc")
+            bundle = root / "bundle"
+            app = bundle / (CFG["name"] + ".exe")
+            pandoc = bundle / TARGETS["x86_64-pc-windows-msvc"]["executable"]
+            tesseract = private_ocr_executable(app, "x86_64-pc-windows-msvc")
+            for path in (app, pandoc, tesseract):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"test")
+            success = CompletedProcess([], 0, "", "")
+            with patch("offline_edition.subprocess.run", return_value=success) as run:
+                result = run_offline([app, "--version"], root, root / "trace", bundle,
+                                     "x86_64-pc-windows-msvc")
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(run.call_count, 3)
+            add_script = run.call_args_list[0].args[0][-1]
+            execute_args = run.call_args_list[1].args[0]
+            remove_script = run.call_args_list[2].args[0][-1]
+            self.assertIn("-Direction Outbound -Action Block", add_script)
+            self.assertIn("-Profile Domain,Private,Public", add_script)
+            self.assertIn("$programs[$i]", add_script)
+            self.assertEqual(execute_args, [app, "--version"])
+            self.assertIn("Remove-NetFirewallRule -Name", remove_script)
+
+    def test_windows_firewall_cleanup_runs_if_rule_creation_fails(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = root / "bundle"
+            app = bundle / (CFG["name"] + ".exe")
+            pandoc = bundle / TARGETS["x86_64-pc-windows-msvc"]["executable"]
+            tesseract = private_ocr_executable(app, "x86_64-pc-windows-msvc")
+            for path in (app, pandoc, tesseract):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"test")
+            failure = RuntimeError("rule creation failed")
+            with patch("offline_edition.subprocess.run", side_effect=[failure, CompletedProcess([], 0, "", "")]) as run:
+                with self.assertRaisesRegex(RuntimeError, "rule creation failed"):
+                    run_offline([app, "--version"], root, root / "trace", bundle,
+                                "x86_64-pc-windows-msvc")
+            self.assertEqual(run.call_count, 2)
+            self.assertIn("Remove-NetFirewallRule -Name", run.call_args_list[1].args[0][-1])
+
+    def test_windows_firewall_cleanup_runs_when_payload_times_out(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = root / "bundle"
+            app = bundle / (CFG["name"] + ".exe")
+            pandoc = bundle / TARGETS["x86_64-pc-windows-msvc"]["executable"]
+            tesseract = private_ocr_executable(app, "x86_64-pc-windows-msvc")
+            for path in (app, pandoc, tesseract):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"test")
+            timeout = TimeoutExpired([str(app)], 1)
+            with patch("offline_edition.subprocess.run", side_effect=[CompletedProcess([], 0, "", ""), timeout, CompletedProcess([], 0, "", "")]) as run:
+                with self.assertRaises(TimeoutExpired):
+                    run_offline([app, "--version"], root, root / "trace", bundle,
+                                "x86_64-pc-windows-msvc")
+            self.assertEqual(run.call_count, 3)
+            self.assertIn("Remove-NetFirewallRule -Name", run.call_args_list[2].args[0][-1])
+
+    def test_macos_offline_profile_allows_private_engine_child_but_denies_network(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            success = CompletedProcess([], 0, "", "")
+            with patch("offline_edition.shutil.which", return_value="/usr/bin/sandbox-exec"), \
+                    patch("offline_edition.subprocess.run", return_value=success) as run:
+                result = run_offline([root / "document-studio", "--help"], root,
+                                     root / "trace", root / "bundle", "aarch64-apple-darwin")
+            self.assertEqual(result.returncode, 0)
+            invocation = run.call_args.args[0]
+            profile = invocation[2]
+            self.assertIn("(allow process-fork)", profile)
+            self.assertIn('(allow process-exec (literal "', profile)
+            self.assertIn("(deny network*)", profile)
+            portable = (Path(__file__).parents[1] / "packaging/portable.py").read_text(encoding="utf-8")
+            self.assertIn("(allow process-fork)", portable)
+            self.assertIn("(allow process-exec (literal", portable)
+            self.assertIn("(deny network*)", portable)
 
     def test_private_pandoc_files_merge_under_existing_engines_directory(self):
         with tempfile.TemporaryDirectory() as temporary:

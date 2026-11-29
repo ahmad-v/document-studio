@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import stat
 import tarfile
 import tempfile
 import unittest
@@ -104,6 +105,31 @@ class PandocPackTests(unittest.TestCase):
             (pack / "engines/pandoc-provenance.json").read_text()
         )
         self.assertEqual(provenance["target"], target)
+        PACKER.verify_pack(pack, PACKER.digest(executable), PACKER.digest(self.source_archive), target)
+
+    def test_stages_macos_zip_executable_with_native_execute_bits(self):
+        target = "aarch64-apple-darwin"
+        spec = PACKER.TARGETS[target]
+        archive_path = self.root / "pandoc-macos.zip"
+        # A common ZIP producer stores regular-file type but no execute bits.
+        info = zipfile.ZipInfo(spec["member"])
+        info.create_system = 3
+        info.external_attr = (stat.S_IFREG | 0o600) << 16
+        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(info, self.binary)
+        pack = PACKER.create_pack(
+            archive_path,
+            self.root / "macos-pack",
+            self.source_archive,
+            archive_size=archive_path.stat().st_size,
+            archive_sha256=PACKER.digest(archive_path),
+            source_size=self.source_archive.stat().st_size,
+            source_sha256=PACKER.digest(self.source_archive),
+            target=target,
+        )
+        executable = pack / spec["executable"]
+        self.assertEqual(executable.read_bytes(), self.binary)
+        self.assertEqual(stat.S_IMODE(executable.stat().st_mode), 0o755)
         PACKER.verify_pack(pack, PACKER.digest(executable), PACKER.digest(self.source_archive), target)
 
     def test_resource_limit_accepts_the_pinned_windows_executable_size(self):
