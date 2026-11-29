@@ -8,6 +8,11 @@ from pandoc_engine import descriptor, digest, provenance
 
 
 class OfflineEditionTests(unittest.TestCase):
+    def test_private_engine_workflow_selects_native_pandoc_asset(self):
+        workflow = (Path(__file__).parents[1] / ".github/workflows/offline-edition.yml").read_text(encoding="utf-8")
+        self.assertIn("x86_64-unknown-linux-gnu) pandoc_asset=pandoc-3.14-linux-amd64.tar.gz", workflow)
+        self.assertIn("aarch64-unknown-linux-gnu) pandoc_asset=pandoc-3.14-linux-arm64.tar.gz", workflow)
+
     def test_non_linux_target_is_not_advertised_as_combined_offline_edition(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
