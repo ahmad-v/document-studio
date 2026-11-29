@@ -1,0 +1,99 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from offline_edition import build, copy_pack_files, verify_pandoc_in_bundle
+from pandoc_engine import descriptor, digest, provenance
+
+
+class OfflineEditionTests(unittest.TestCase):
+    def test_private_engine_workflow_selects_native_pandoc_asset(self):
+        workflow = (Path(__file__).parents[1] / ".github/workflows/offline-edition.yml").read_text(encoding="utf-8")
+        self.assertIn("x86_64-unknown-linux-gnu) pandoc_asset=pandoc-3.14-linux-amd64.tar.gz", workflow)
+        self.assertIn("aarch64-unknown-linux-gnu) pandoc_asset=pandoc-3.14-linux-arm64.tar.gz", workflow)
+        self.assertIn('"https://github.com/jgm/pandoc/releases/download/3.14/$pandoc_asset"', workflow)
+
+    def test_non_linux_target_is_not_advertised_as_combined_offline_edition(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with self.assertRaisesRegex(ValueError, "Linux targets only"):
+                build(root / "app.exe", root / "pandoc", root / "ocr", root / "out", "x86_64-pc-windows-msvc")
+
+    def test_private_pandoc_files_merge_under_existing_engines_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "pandoc-pack"
+            bundle = root / "application"
+            (source / "engines/pandoc/bin").mkdir(parents=True)
+            (source / "engines/pandoc/bin/pandoc").write_bytes(b"pandoc")
+            (source / "engines/manifest.json").write_text("{}", encoding="utf-8")
+            (source / "third-party/Pandoc").mkdir(parents=True)
+            (source / "third-party/Pandoc/COPYING.md").write_text("license", encoding="utf-8")
+            (bundle / "engines/tesseract/tessdata").mkdir(parents=True)
+            (bundle / "engines/tesseract/tessdata/eng.traineddata").write_bytes(b"model")
+
+            copy_pack_files(source, bundle)
+
+            self.assertEqual((bundle / "engines/tesseract/tessdata/eng.traineddata").read_bytes(), b"model")
+            self.assertEqual((bundle / "engines/pandoc/bin/pandoc").read_bytes(), b"pandoc")
+            self.assertEqual((bundle / "engines/manifest.json").read_text(encoding="utf-8"), "{}")
+
+    def test_private_engine_pack_collision_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "pandoc-pack"
+            bundle = root / "application"
+            source.mkdir()
+            bundle.mkdir()
+            (source / "manifest.json").write_text("pandoc", encoding="utf-8")
+            (bundle / "manifest.json").write_text("existing", encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "collide"):
+                copy_pack_files(source, bundle)
+            self.assertEqual((bundle / "manifest.json").read_text(encoding="utf-8"), "existing")
+
+    def test_symlink_in_private_pack_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "pandoc-pack"
+            bundle = root / "application"
+            source.mkdir()
+            bundle.mkdir()
+            target = root / "outside"
+            target.write_text("external", encoding="utf-8")
+            (source / "escape").symlink_to(target)
+
+            with self.assertRaisesRegex(ValueError, "symlinks"):
+                copy_pack_files(source, bundle)
+
+    def test_bundled_pandoc_manifest_must_match_the_native_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            executable = root / "engines/pandoc/bin/pandoc"
+            executable.parent.mkdir(parents=True)
+            header = bytearray(64)
+            header[:6] = b"\x7fELF\x02\x01"
+            header[18:20] = (62).to_bytes(2, "little")
+            executable.write_bytes(header)
+            notices = root / "third-party/Pandoc"
+            notices.mkdir(parents=True)
+            (notices / "COPYING.md").write_text("license", encoding="utf-8")
+            (notices / "COPYRIGHT").write_text("copyright", encoding="utf-8")
+            (notices / "pandoc-3.14.tar.gz").write_bytes(b"source")
+            manifest = root / "engines/manifest.json"
+            manifest.write_text(
+                json.dumps(descriptor(digest(executable), "x86_64-unknown-linux-gnu")),
+                encoding="utf-8",
+            )
+            (root / "engines/pandoc-provenance.json").write_text(
+                json.dumps(provenance("x86_64-unknown-linux-gnu")), encoding="utf-8"
+            )
+
+            verify_pandoc_in_bundle(root, "x86_64-unknown-linux-gnu")
+            with self.assertRaisesRegex(ValueError, "provenance"):
+                verify_pandoc_in_bundle(root, "aarch64-unknown-linux-gnu")
+
+
+if __name__ == "__main__":
+    unittest.main()
