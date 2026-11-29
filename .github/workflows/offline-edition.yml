@@ -15,6 +15,16 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
   workflow_dispatch:
+    inputs:
+      target:
+        description: Native target to build
+        type: choice
+        options:
+          - all
+          - x86_64-unknown-linux-gnu
+          - aarch64-unknown-linux-gnu
+        default: all
+        required: false
 
 permissions:
   contents: read
@@ -29,7 +39,7 @@ concurrency:
 
 jobs:
   linux-native:
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'offline-edition-validation'))
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'offline-edition-validation')) || (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == matrix.target))
     name: ${{ matrix.name }} private OCR and Pandoc edition
     runs-on: ${{ matrix.runner }}
     strategy:
