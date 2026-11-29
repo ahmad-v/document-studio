@@ -53,7 +53,7 @@ jobs:
           while IFS= read -r path; do
             [[ -z "$path" ]] && continue
             case "$path" in
-              *.md|docs/*|LICENSE|LICENSE-*|AUTHORS|CITATION.cff|CODE_OF_CONDUCT.md|CONTRIBUTING.md|MANIFESTO.md|SECURITY.md|THIRD_PARTY_NOTICES.md|packaging/README.md|packaging/STATUS.csv|packaging/config.json)
+            *.md|docs/*|LICENSE|LICENSE-*|AUTHORS|CITATION.cff|CODE_OF_CONDUCT.md|CONTRIBUTING.md|MANIFESTO.md|SECURITY.md|THIRD_PARTY_NOTICES.md|packaging/README.md|packaging/STATUS.csv|packaging/config.json|packaging/ECOSYSTEM_PACKAGE_ACCEPTANCE.csv)
                 ;;
               *)
                 code_changed=true
