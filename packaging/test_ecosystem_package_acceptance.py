@@ -40,6 +40,7 @@ class EcosystemAcceptanceMatrixTests(unittest.TestCase):
 
     def test_rejects_claimed_launch_without_install_and_evidence(self):
         rows = read_rows()
+        rows[0]["install_or_extract"] = "not-run"
         rows[0]["application_launch"] = "passed (GUI executed)"
         rows[0]["evidence"] = ""
         errors = validate_rows(rows)
