@@ -44,6 +44,9 @@ def payload(dest,binpath,development_unsigned=False):
 
 def linux_tree(root,binpath,development_unsigned=False):
     n=CFG['name'];d=root/'usr/lib'/n;payload(d,binpath,development_unsigned)
+    docs=root/'usr/share/doc'/n;docs.mkdir(parents=True,exist_ok=True)
+    for name in ('LICENSE','LICENSE-MIT','LICENSE-APACHE','THIRD_PARTY_NOTICES.md'):
+        shutil.copy2(R/name,docs/name)
     (root/'usr/bin').mkdir(parents=True,exist_ok=True);(root/'usr/bin'/n).symlink_to(f'../lib/{n}/{n}')
     for relative,src in [('usr/share/applications',CFG['app_id']+'.desktop'),('usr/share/metainfo',CFG['app_id']+'.metainfo.xml'),('usr/share/icons/hicolor/scalable/apps',CFG['app_id']+'.svg')]:
         dest=root/relative;dest.mkdir(parents=True,exist_ok=True);shutil.copy2(R/'packaging/linux'/src,dest/src)
@@ -73,7 +76,7 @@ def build(fmt,target,binpath,out,version,development_unsigned=False):
         elif fmt=='rpm':
             root=t/'rpm';linux_tree(root,binpath,development_unsigned);top=t/'rpmbuild'
             for sub in ('BUILD','BUILDROOT','RPMS','SOURCES','SPECS','SRPMS'):(top/sub).mkdir(parents=True)
-            source=top/'SPECS'/f'{n}.spec';source.write_text(f'Name: {n}\nVersion: {ver.split("~")[0]}\nRelease: 0.1.alpha1\nSummary: {title} development snapshot\nLicense: MIT OR Apache-2.0\nAutoReqProv: yes\n%description\nExperimental, unverified.\n%install\nmkdir -p %{{buildroot}}\ncp -a "{root}/." %{{buildroot}}/\n%files\n/usr/lib/{n}\n/usr/bin/{n}\n/usr/share/applications/{CFG["app_id"]}.desktop\n/usr/share/metainfo/{CFG["app_id"]}.metainfo.xml\n/usr/share/icons/hicolor/scalable/apps/{CFG["app_id"]}.svg\n')
+            source=top/'SPECS'/f'{n}.spec';source.write_text(f'Name: {n}\nVersion: {ver.split("~")[0]}\nRelease: 0.1.alpha1\nSummary: {title} development snapshot\nLicense: MIT OR Apache-2.0\nAutoReqProv: yes\n%description\nExperimental, unverified.\n%install\nmkdir -p %{{buildroot}}\ncp -a "{root}/." %{{buildroot}}/\n%files\n/usr/lib/{n}\n/usr/share/doc/{n}\n/usr/bin/{n}\n/usr/share/applications/{CFG["app_id"]}.desktop\n/usr/share/metainfo/{CFG["app_id"]}.metainfo.xml\n/usr/share/icons/hicolor/scalable/apps/{CFG["app_id"]}.svg\n')
             call(need('rpmbuild'),'--define',f'_topdir {top}','--target','aarch64' if arm else 'x86_64','-bb',source)
             rpms=list((top/'RPMS').rglob('*.rpm'))
             if len(rpms)!=1:raise SystemExit('Unexpected RPM outputs')
