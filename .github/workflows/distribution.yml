@@ -227,21 +227,35 @@ jobs:
           BUILD_TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
+          trap 'status=$?; if ((status != 0)); then echo "Lifecycle failed at or before: ${LIFECYCLE_STAGE:-initialization}" >&2; if [[ -f "$RUNNER_TEMP/evidence/operation-output.txt" ]]; then cat "$RUNNER_TEMP/evidence/operation-output.txt" >&2; fi; if [[ -f "$RUNNER_TEMP/evidence/gui.log" ]]; then cat "$RUNNER_TEMP/evidence/gui.log" >&2; fi; fi; exit "$status"' EXIT
+          export LIFECYCLE_STAGE=package-install
+          mapfile -t values < <(python3 - <<'PYCONFIG'
+          import json
+          with open("packaging/config.json", encoding="utf-8") as source:
+              config = json.load(source)
+          print(config["name"])
+          print(config["app_id"])
+          PYCONFIG
+          )
+          app_name="${values[0]}"
+          app_id="${values[1]}"
           deb1="$(realpath "$(find dist/lifecycle/v1 -name '*.deb' -print -quit)")"
           deb2="$(realpath "$(find dist/lifecycle/v2 -name '*.deb' -print -quit)")"
           export XDG_CONFIG_HOME="$RUNNER_TEMP/user-config"
-          mkdir -p "$XDG_CONFIG_HOME/document-studio"
-          printf '{"schema_version":1,"theme":"Modern Dark","scale":100,"follow_system_appearance":false}\n' > "$XDG_CONFIG_HOME/document-studio/workbench.json"
-          printf 'preserve-me\n' > "$XDG_CONFIG_HOME/document-studio/lifecycle-sentinel.txt"
+          mkdir -p "$XDG_CONFIG_HOME/$app_name"
+          printf '{"schema_version":1,"theme":"Modern Dark","scale":100,"follow_system_appearance":false}\n' > "$XDG_CONFIG_HOME/$app_name/workbench.json"
+          printf 'preserve-me\n' > "$XDG_CONFIG_HOME/$app_name/lifecycle-sentinel.txt"
           sudo apt-get install -y "$deb1"
-          dpkg-query -W -f='${Status} ${Version}\n' document-studio | grep -q 'install ok installed 0.1.0~alpha1'
-          ldd /usr/lib/document-studio/document-studio | tee "$RUNNER_TEMP/evidence/ldd.txt"
+          dpkg-query -W -f='${Status} ${Version}\n' "$app_name" | grep -q 'install ok installed 0.1.0~alpha1'
+          ldd "/usr/lib/$app_name/$app_name" | tee "$RUNNER_TEMP/evidence/ldd.txt"
           if grep -q 'not found' "$RUNNER_TEMP/evidence/ldd.txt"; then exit 1; fi
-          desktop=/usr/share/applications/org.localwright.DocumentStudio.desktop
+          export LIFECYCLE_STAGE=desktop-and-payload-checks
+          desktop="/usr/share/applications/$app_id.desktop"
           desktop-file-validate "$desktop"
-          test -f /usr/share/metainfo/org.localwright.DocumentStudio.metainfo.xml
-          test -f /usr/share/icons/hicolor/scalable/apps/org.localwright.DocumentStudio.svg
-          du -sb /usr/lib/document-studio > "$RUNNER_TEMP/evidence/installed-bytes.txt"
+          test -f "/usr/share/metainfo/$app_id.metainfo.xml"
+          test -f "/usr/share/icons/hicolor/scalable/apps/$app_id.svg"
+          du -sb "/usr/lib/$app_name" > "$RUNNER_TEMP/evidence/installed-bytes.txt"
+          export LIFECYCLE_STAGE=operation-fixture
           mkdir -p "$RUNNER_TEMP/lifecycle-input"
           input="$RUNNER_TEMP/lifecycle-input/source"
           output="$RUNNER_TEMP/evidence/operation-output"
@@ -280,6 +294,7 @@ jobs:
           esac
           source_sha256="$(sha256sum "$input" | cut -d ' ' -f 1)"
           trace="$RUNNER_TEMP/evidence/network.trace"
+          export LIFECYCLE_STAGE=offline-operation
           strace -f -qq -e trace=network -o "$trace" "$app" "${operation[@]}" > "$RUNNER_TEMP/evidence/operation-output.txt" 2>&1
           if grep -Eq 'socket\(AF_INET6?,|connect\(.*sa_family=AF_INET6?|sendto\(.*sa_family=AF_INET6?|sendmsg\(.*sa_family=AF_INET6?' "$trace"; then
             echo 'The installed headless operation attempted IP network access' >&2
@@ -298,35 +313,37 @@ jobs:
             data-studio) grep -q '"rows": 3' "$RUNNER_TEMP/evidence/operation-output.txt" ;;
             speech-studio) grep -q '16000 samples, 1.000 seconds' "$RUNNER_TEMP/evidence/operation-output.txt" ;;
           esac
+          export LIFECYCLE_STAGE=source-preservation-and-gui-launch
           test "$source_sha256" = "$(sha256sum "$input" | cut -d ' ' -f 1)"
           cp "$input" "$RUNNER_TEMP/evidence/"
           set +e
-          xvfb-run -a timeout --signal=TERM --kill-after=5s 12s /usr/lib/document-studio/document-studio > "$RUNNER_TEMP/evidence/gui.log" 2>&1
+          xvfb-run -a timeout --signal=TERM --kill-after=5s 12s "/usr/lib/$app_name/$app_name" > "$RUNNER_TEMP/evidence/gui.log" 2>&1
           gui_status=$?
           set -e
           if grep -Eiq 'panicked at|thread .* panicked|panic occurred' "$RUNNER_TEMP/evidence/gui.log"; then exit 1; fi
           case "$gui_status" in 0|124|143) ;; *) cat "$RUNNER_TEMP/evidence/gui.log"; exit "$gui_status" ;; esac
+          export LIFECYCLE_STAGE=upgrade-and-user-data-preservation
           sudo apt-get install -y "$deb2"
-          dpkg-query -W -f='${Status} ${Version}\n' document-studio | grep -q 'install ok installed 0.1.0~alpha2'
-          python3 - "$XDG_CONFIG_HOME/document-studio/workbench.json" <<'PY'
+          dpkg-query -W -f='${Status} ${Version}\n' "$app_name" | grep -q 'install ok installed 0.1.0~alpha2'
+          python3 - "$XDG_CONFIG_HOME/$app_name/workbench.json" <<'PY'
           import json, sys
           with open(sys.argv[1], encoding="utf-8") as source:
               preferences = json.load(source)
           assert preferences == {"schema_version": 1, "theme": "Modern Dark", "scale": 100, "follow_system_appearance": False}
           PY
-          test "$(cat "$XDG_CONFIG_HOME/document-studio/lifecycle-sentinel.txt")" = preserve-me
-          sudo apt-get remove -y document-studio
-          test ! -e /usr/lib/document-studio/document-studio
-          test ! -e /usr/bin/document-studio
-          test ! -e /usr/share/applications/org.localwright.DocumentStudio.desktop
-          python3 - "$XDG_CONFIG_HOME/document-studio/workbench.json" <<'PYSETTINGS'
+          test "$(cat "$XDG_CONFIG_HOME/$app_name/lifecycle-sentinel.txt")" = preserve-me
+          sudo apt-get remove -y "$app_name"
+          test ! -e "/usr/lib/$app_name/$app_name"
+          test ! -e "/usr/bin/$app_name"
+          test ! -e "/usr/share/applications/$app_id.desktop"
+          python3 - "$XDG_CONFIG_HOME/$app_name/workbench.json" <<'PYSETTINGS'
           import json, sys
           with open(sys.argv[1], encoding="utf-8") as source:
               preferences = json.load(source)
           assert preferences["schema_version"] == 1
           assert preferences["theme"] == "Modern Dark" and preferences["scale"] == 100
           PYSETTINGS
-          test "$(cat "$XDG_CONFIG_HOME/document-studio/lifecycle-sentinel.txt")" = preserve-me
+          test "$(cat "$XDG_CONFIG_HOME/$app_name/lifecycle-sentinel.txt")" = preserve-me
           du -sb "$XDG_CONFIG_HOME" > "$RUNNER_TEMP/evidence/user-data-size-after-uninstall.txt"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
