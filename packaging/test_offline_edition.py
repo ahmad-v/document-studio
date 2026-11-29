@@ -164,6 +164,9 @@ class OfflineEditionTests(unittest.TestCase):
             profile = invocation[2]
             self.assertIn("(allow process-exec)", profile)
             self.assertIn("(deny network*)", profile)
+            portable = (Path(__file__).parents[1] / "packaging/portable.py").read_text(encoding="utf-8")
+            self.assertIn("(allow process-exec)", portable)
+            self.assertIn("(deny network*)", portable)
 
     def test_private_pandoc_files_merge_under_existing_engines_directory(self):
         with tempfile.TemporaryDirectory() as temporary:

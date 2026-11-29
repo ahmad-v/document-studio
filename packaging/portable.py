@@ -186,7 +186,12 @@ def smoke_ocr(command, directory, target):
             sandbox_exec = shutil.which("sandbox-exec")
             if not sandbox_exec:
                 raise SystemExit("sandbox-exec is required to verify the macOS offline OCR route")
-            arguments = [sandbox_exec, "-p", "(version 1)(allow default)(deny network*)", *arguments]
+            arguments = [
+                sandbox_exec,
+                "-p",
+                "(version 1)(allow default)(allow process-exec)(deny network*)",
+                *arguments,
+            ]
 
         rule_names = []
         if firewall:
