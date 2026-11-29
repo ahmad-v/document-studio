@@ -179,6 +179,13 @@ def extract_binary(archive_path, destination, target=DEFAULT_TARGET):
                 if file_type not in (0, stat.S_IFREG) or member.file_size == 0 or member.file_size > MAX_BINARY_BYTES:
                     raise ValueError("Pandoc archive executable is not a bounded regular file")
                 copy_bounded(archive.open(member), member.file_size)
+            # Pandoc's pinned macOS ZIP does not consistently preserve the
+            # executable bit in external_attr. The release asset and the
+            # exact member path have already passed SHA-256 and archive-type
+            # verification, so restore the required native executable mode
+            # when staging it on Unix. Windows does not use POSIX mode bits.
+            if os.name == "posix" and target == "aarch64-apple-darwin":
+                os.chmod(destination, 0o755)
     except Exception:
         destination.unlink(missing_ok=True)
         raise
