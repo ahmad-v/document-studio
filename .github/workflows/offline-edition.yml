@@ -1,0 +1,96 @@
+name: Offline engine edition
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: document-offline-edition-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux-x64:
+    name: Linux x64 private OCR and Pandoc edition
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CARGO_TERM_COLOR: always
+      BUILD_TARGET: x86_64-unknown-linux-gnu
+      DOCUMENT_OCR_REQUIRE_NETWORK_TRACE: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Verify native runner architecture
+        run: test "$RUNNER_ARCH" = "X64"
+
+      - name: Install native OCR and GUI build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config python3 strace xvfb \
+            libxkbcommon-dev libwayland-dev libasound2-dev libclang-dev \
+            libleptonica-dev libpng-dev libjpeg-dev libtiff-dev libgif-dev \
+            libwebp-dev libopenjp2-7-dev zlib1g-dev libzstd-dev liblzma-dev
+
+      - name: Cache locked application dependencies
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: document-offline-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock') }}-release-${{ github.sha }}
+          restore-keys: |
+            document-offline-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock') }}-release-
+
+      - name: Build pinned private Tesseract and English data
+        run: |
+          export OCR_PACK="$RUNNER_TEMP/document-ocr-pack/engines/tesseract"
+          python3 packaging/build_ocr_pack.py --target "$BUILD_TARGET" --output "$OCR_PACK"
+          source "${OCR_PACK%/tesseract}/ocr-build-pins.env"
+          echo "OCR_PACK=$OCR_PACK" >> "$GITHUB_ENV"
+          echo "DOCUMENT_OCR_TESSERACT_SHA256=$DOCUMENT_OCR_TESSERACT_SHA256" >> "$GITHUB_ENV"
+          echo "DOCUMENT_OCR_ENGLISH_SHA256=$DOCUMENT_OCR_ENGLISH_SHA256" >> "$GITHUB_ENV"
+          echo "DOCUMENT_OCR_LIBRARIES_SHA256=$DOCUMENT_OCR_LIBRARIES_SHA256" >> "$GITHUB_ENV"
+
+      - name: Acquire and verify pinned Pandoc 3.14 and corresponding source
+        run: |
+          archive="$RUNNER_TEMP/pandoc-3.14-linux-amd64.tar.gz"
+          source_archive="$RUNNER_TEMP/pandoc-3.14-source.tar.gz"
+          curl --fail --location --retry 3 --output "$archive" \
+            https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-linux-amd64.tar.gz
+          curl --fail --location --retry 3 --output "$source_archive" \
+            https://hackage.haskell.org/package/pandoc-3.14/pandoc-3.14.tar.gz
+          python3 packaging/pandoc_engine.py "$archive" "$RUNNER_TEMP/pandoc-pack" "$source_archive"
+
+      - name: Build OCR-enabled native application
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: symbols
+        run: cargo build --locked --release --features ocr --bin document-studio -j 2
+
+      - name: Assemble, extract and verify complete offline development edition
+        run: |
+          python3 packaging/offline_edition.py \
+            --target "$BUILD_TARGET" \
+            --binary "target/$BUILD_TARGET/release/document-studio" \
+            --pandoc-pack "$RUNNER_TEMP/pandoc-pack" \
+            --ocr-pack "$OCR_PACK" \
+            --output-dir dist/offline-edition
+          cat dist/offline-edition/bundle-report.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: document-studio-linux-x64-offline-edition-unsigned
+          path: dist/offline-edition/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
