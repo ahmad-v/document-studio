@@ -100,7 +100,7 @@ jobs:
           archive="$RUNNER_TEMP/$pandoc_asset"
           source_archive="$RUNNER_TEMP/pandoc-3.14-source.tar.gz"
           curl --fail --location --retry 3 --output "$archive" \
-            https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-linux-amd64.tar.gz
+            "https://github.com/jgm/pandoc/releases/download/3.14/$pandoc_asset"
           curl --fail --location --retry 3 --output "$source_archive" \
             https://hackage.haskell.org/package/pandoc-3.14/pandoc-3.14.tar.gz
           python3 packaging/pandoc_engine.py "$archive" "$RUNNER_TEMP/pandoc-pack" "$source_archive" --target "$BUILD_TARGET"
