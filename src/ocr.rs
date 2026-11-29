@@ -699,6 +699,11 @@ mod tests {
         let image = directory.path().join("input.png");
         std::fs::write(&image, b"fixture image").unwrap();
         let digest = format!("{:x}", Sha256::digest(script));
+        let expected = format!(
+            "{}|{}",
+            tessdata.parent().unwrap().display(),
+            tessdata.display()
+        );
 
         let output = run_with_engine_runtime(
             RuntimeRequest {
@@ -709,16 +714,11 @@ mod tests {
                 executable_pin: Some(&digest),
                 cache_dir: directory.path(),
                 pdf: false,
-                output_limit: 64,
+                output_limit: expected.len() as u64,
             },
             &Job::new(),
         )
         .unwrap();
-        let expected = format!(
-            "{}|{}",
-            tessdata.parent().unwrap().display(),
-            tessdata.display()
-        );
         assert_eq!(output, expected.as_bytes());
     }
 
