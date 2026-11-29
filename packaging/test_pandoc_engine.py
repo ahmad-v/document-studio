@@ -35,6 +35,10 @@ class PandocPackTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_windows_arm64_is_not_advertised_without_a_reviewed_native_pack(self):
+        # Do not accidentally stage the x86_64 release binary as an ARM64 pack.
+        self.assertNotIn("aarch64-pc-windows-msvc", PACKER.TARGETS)
+
     def test_builds_hash_verified_application_relative_engine_pack(self):
         pack = PACKER.create_pack(
             self.archive,
