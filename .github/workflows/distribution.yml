@@ -1,9 +1,6 @@
 name: Distribution preparation
 
 on:
-  push:
-    branches:
-      - codex/unsigned-deb-lifecycle
   workflow_dispatch:
     inputs:
       mode:
@@ -146,7 +143,7 @@ jobs:
 
   linux-deb-lifecycle:
     name: Unsigned DEB install lifecycle (${{ matrix.target }})
-    if: inputs.mode == 'linux-deb-lifecycle' || github.event_name == 'push'
+    if: inputs.mode == 'linux-deb-lifecycle'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     strategy:
