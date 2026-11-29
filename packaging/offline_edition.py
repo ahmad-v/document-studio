@@ -13,7 +13,8 @@ from pathlib import Path
 from dependency_notices import collect
 from package import CFG, R, check_binary, payload, validate_host
 from pandoc_engine import TARGETS as PANDOC_TARGETS, descriptor as pandoc_descriptor
-from pandoc_engine import digest as sha256_file, verify_pack as verify_pandoc_pack
+from pandoc_engine import digest as sha256_file, provenance as pandoc_provenance
+from pandoc_engine import verify_pack as verify_pandoc_pack
 from portable import stage_ocr, verify_extracted_ocr_pack, smoke_ocr
 
 SUPPORTED_TARGETS = frozenset({
@@ -43,12 +44,16 @@ def copy_pack_files(source: Path, bundle: Path) -> None:
 def verify_pandoc_in_bundle(bundle: Path, target: str) -> None:
     descriptor_path = bundle / "engines/manifest.json"
     executable = bundle / PANDOC_TARGETS[target]["executable"]
-    if descriptor_path.is_symlink() or executable.is_symlink():
+    provenance_path = bundle / "engines/pandoc-provenance.json"
+    if descriptor_path.is_symlink() or executable.is_symlink() or provenance_path.is_symlink():
         raise ValueError("Offline Pandoc bundle paths must not be symlinks")
     descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
     actual = sha256_file(executable)
     if descriptor != pandoc_descriptor(actual, target):
         raise ValueError("Bundled Pandoc executable does not match its verified descriptor")
+    if not provenance_path.is_file() or json.loads(provenance_path.read_text(encoding="utf-8")) != pandoc_provenance(target):
+        raise ValueError("Bundled Pandoc provenance does not match the native target")
+    check_binary(executable, target)
     if not (bundle / "third-party/Pandoc/COPYING.md").is_file() or not (
         bundle / "third-party/Pandoc/pandoc-3.14.tar.gz"
     ).is_file():
@@ -113,7 +118,10 @@ def smoke_bundle(bundle: Path, target: str) -> None:
         )
         if retry.returncode == 0 or sha256_file(output) != digest:
             raise RuntimeError("Conversion must refuse overwrite and preserve existing output")
-    smoke_ocr(app, bundle, target)
+    # Keep OCR-generated reports outside the payload so the second, extracted
+    # smoke exercises a pristine archive and the bundle contains no test data.
+    with tempfile.TemporaryDirectory(prefix="document-offline-ocr-smoke-") as temporary:
+        smoke_ocr(app, Path(temporary), target)
 
 
 def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target: str) -> Path:

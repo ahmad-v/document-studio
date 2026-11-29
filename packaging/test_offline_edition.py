@@ -1,8 +1,10 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from offline_edition import build, copy_pack_files
+from offline_edition import build, copy_pack_files, verify_pandoc_in_bundle
+from pandoc_engine import descriptor, digest, provenance
 
 
 class OfflineEditionTests(unittest.TestCase):
@@ -58,6 +60,33 @@ class OfflineEditionTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "symlinks"):
                 copy_pack_files(source, bundle)
+
+    def test_bundled_pandoc_manifest_must_match_the_native_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            executable = root / "engines/pandoc/bin/pandoc"
+            executable.parent.mkdir(parents=True)
+            header = bytearray(64)
+            header[:6] = b"\x7fELF\x02\x01"
+            header[18:20] = (62).to_bytes(2, "little")
+            executable.write_bytes(header)
+            notices = root / "third-party/Pandoc"
+            notices.mkdir(parents=True)
+            (notices / "COPYING.md").write_text("license", encoding="utf-8")
+            (notices / "COPYRIGHT").write_text("copyright", encoding="utf-8")
+            (notices / "pandoc-3.14.tar.gz").write_bytes(b"source")
+            manifest = root / "engines/manifest.json"
+            manifest.write_text(
+                json.dumps(descriptor(digest(executable), "x86_64-unknown-linux-gnu")),
+                encoding="utf-8",
+            )
+            (root / "engines/pandoc-provenance.json").write_text(
+                json.dumps(provenance("x86_64-unknown-linux-gnu")), encoding="utf-8"
+            )
+
+            verify_pandoc_in_bundle(root, "x86_64-unknown-linux-gnu")
+            with self.assertRaisesRegex(ValueError, "provenance"):
+                verify_pandoc_in_bundle(root, "aarch64-unknown-linux-gnu")
 
 
 if __name__ == "__main__":

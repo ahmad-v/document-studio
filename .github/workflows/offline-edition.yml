@@ -98,7 +98,7 @@ jobs:
             https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-linux-amd64.tar.gz
           curl --fail --location --retry 3 --output "$source_archive" \
             https://hackage.haskell.org/package/pandoc-3.14/pandoc-3.14.tar.gz
-          python3 packaging/pandoc_engine.py "$archive" "$RUNNER_TEMP/pandoc-pack" "$source_archive"
+          python3 packaging/pandoc_engine.py "$archive" "$RUNNER_TEMP/pandoc-pack" "$source_archive" --target "$BUILD_TARGET"
 
       - name: Build OCR-enabled native application
         env:
