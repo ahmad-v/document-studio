@@ -421,6 +421,7 @@ jobs:
             --output dist/rpm-lifecycle \
             --evidence "$RUNNER_TEMP/evidence"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
         with:
           name: document-studio-rpm-lifecycle-${{ matrix.target }}
           path: |
