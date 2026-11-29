@@ -9,7 +9,7 @@ Alpha source is on GitHub. The initial Rust integration checks ran on Linux x86_
 | markdown-docx | Basic ATX headings and literal paragraphs to DOCX | Linux fixture-tested |
 | ocr-png | Optional private Tesseract and English data | Linux x64 smoke-tested |
 | ocr-png-pdf | One-page searchable PDF from a PNG with optional private OCR | Linux x86_64 CLI and independent reader smoke-tested |
-| ocr-pdf | Searchable raster-page PDF copy, 1–20 pages per job, with optional JSON `{"pages":[2,4]}` selection preserving requested output order | Actual selected-page OCR, recognized reference text, extracted-pack rerun and no-network checks passed in combined private-edition Linux x64/ARM64 jobs in run 46293270038; cross-platform Mac and Windows retries remain in progress on PR #57 |
+| ocr-pdf | Searchable raster-page PDF copy, 1–20 pages per job, with optional JSON `{"pages":[2,4]}` selection preserving requested output order | Selected-page recognition, reference text, extracted-pack and no-network checks passed for Linux x64/ARM64 in run 46293270038 and Windows x64 in run 46297045233; Apple Silicon rerun pending in run 46298290252 |
 | docx-text | UTF-8 WordprocessingML main-body plain text | Linux fixture and independent reader-tested |
 | epub-inspect | Bounded EPUB package metadata/container/spine inspection through the native operation workspace | Source and fixtures added; hosted verification pending; not complete EPUB validation |
 | epub-text | Ordered plain-text extraction from declared UTF-8 XHTML spine items | Source and fixtures added; hosted verification pending; layout and non-text content omitted |
