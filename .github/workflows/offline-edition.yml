@@ -28,14 +28,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  linux-x64:
+  linux-native:
     if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'offline-edition-validation'))
-    name: Linux x64 private OCR and Pandoc edition
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.name }} private OCR and Pandoc edition
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x64
+            runner: ubuntu-24.04
+            runner_arch: X64
+            target: x86_64-unknown-linux-gnu
+            artifact: linux-x64
+          - name: Linux ARM64
+            runner: ubuntu-24.04-arm
+            runner_arch: ARM64
+            target: aarch64-unknown-linux-gnu
+            artifact: linux-arm64
     timeout-minutes: 180
     env:
       CARGO_TERM_COLOR: always
-      BUILD_TARGET: x86_64-unknown-linux-gnu
+      BUILD_TARGET: ${{ matrix.target }}
       DOCUMENT_OCR_REQUIRE_NETWORK_TRACE: "1"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -43,7 +57,7 @@ jobs:
           persist-credentials: false
 
       - name: Verify native runner architecture
-        run: test "$RUNNER_ARCH" = "X64"
+        run: test "$RUNNER_ARCH" = "${{ matrix.runner_arch }}"
 
       - name: Install native OCR and GUI build prerequisites
         run: |
@@ -62,9 +76,9 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: document-offline-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock') }}-release-${{ github.sha }}
+          key: document-offline-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock') }}-release-${{ github.sha }}
           restore-keys: |
-            document-offline-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock') }}-release-
+            document-offline-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock') }}-release-
 
       - name: Build pinned private Tesseract and English data
         run: |
@@ -103,7 +117,7 @@ jobs:
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: document-studio-linux-x64-offline-edition-unsigned
+          name: document-studio-${{ matrix.artifact }}-offline-edition-unsigned
           path: dist/offline-edition/
           if-no-files-found: error
           retention-days: 14
