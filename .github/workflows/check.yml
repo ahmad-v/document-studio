@@ -85,7 +85,7 @@ jobs:
           import ast
           from pathlib import Path
 
-          for source in sorted([*Path("packaging").glob("*.py"), *Path("scripts").glob("*.py")]):
+          for source in sorted([*Path("packaging").rglob("*.py"), *Path("scripts").glob("*.py")]):
               ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
           PY
 

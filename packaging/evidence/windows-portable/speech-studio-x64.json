@@ -1,0 +1,48 @@
+{
+  "studio": "speech-studio",
+  "target": "x86_64-pc-windows-msvc",
+  "runner_arch": "X64",
+  "result": "passed for unsigned portable ZIP lifecycle smoke",
+  "checks": {
+    "native_executable_architecture": "passed",
+    "zip_crc_and_extraction": "passed",
+    "third_party_notices": "passed",
+    "representative_cli_operation": "passed",
+    "offline_local_operation": "not verified: runner did not permit an outbound firewall rule",
+    "gui_visible_window_launch": "passed",
+    "isolated_user_settings_loaded_and_retained": "passed",
+    "same_payload_replacement_smoke": "passed (not a versioned upgrade)",
+    "portable_removal_preserved_external_user_data": "passed",
+    "private_engines_and_model_assets": "not included in this baseline bundle",
+    "msi_or_exe_installer_lifecycle": "not tested by portable ZIP workflow",
+    "signing_or_release_acceptance": "unsigned development artifact only"
+  },
+  "operation": {
+    "source_sha256": "643f8a8dc8bd9c19225afffad2becfec5426180b3749cb208abdf1a6c8354efc",
+    "operation": "audio-info"
+  },
+  "network_isolation": {
+    "enforced": false,
+    "mechanism": null,
+    "details": [
+      "New-NetFirewallRule:  New-NetFirewallRule : The parameter is incorrect. \nAt line:1 char:32\n+ ... nce='Stop'; New-NetFirewallRule -DisplayName $env:LW_PORTABLE_FIREWAL ...\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n    + CategoryInfo          : InvalidArgument: (MSFT_NetFirewallRule:root/standardcimv2/MSFT_NetFirewallRule) [New-Net \n   FirewallRule], CimException\n    + FullyQualifiedErrorId : Windows System Error 87,New-NetFirewallRule",
+      "netsh advfirewall: The application name could not be resolved.\n\nUsage: add rule name=<string>\n      dir=in|out\n      action=allow|block|bypass\n      [program=<program path>]\n      [service=<service short name>|any]\n      [description=<string>]\n      [enable=yes|no (default=yes)]\n      [profile=public|private|domain|any[,...]]\n      [localip=any|<IPv4 address>|<IPv6 address>|<subnet>|<range>|<list>]\n      [remoteip=any|localsubnet|dns|dhcp|wins|defaultgateway|\n         <IPv4 address>|<IPv6 address>|<subnet>|<range>|<list>]\n      [localport=0-65535|<port range>[,...]|RPC|RPC-EPMap|IPHTTPS|any (default=any)]\n      [remoteport=0-65535|<port range>[,...]|any (default=any)]\n      [protocol=0-255|icmpv4|icmpv6|icmpv4:type,code|icmpv6:type,code|\n         tcp|udp|any (default=any)]\n      [interfacetype=wireless|lan|ras|any]\n      [rmtcomputergrp=<SDDL string>]\n      [rmtusrgrp=<SDDL string>]\n      [edge=yes|deferapp|deferuser|no (default=no)]\n      [security=authenticate|authenc|authdynenc|authnoencap|notrequired \n         (default=notrequired)]\n\nRemarks:\n\n      - Add a new inbound or outbound rule to the firewall policy.\n      - Rule name should be unique and cannot be \"all\".\n      - If a remote computer or user group is specified, security must be\n        authenticate, authenc, authdynenc, or authnoencap.\n      - Setting security to authdynenc allows systems to dynamically\n        negotiate the use of encryption for traffic that matches\n        a given Windows Defender Firewall rule. Encryption is negotiated based on\n        existing connection security rule properties. This option\n        enables the ability of a machine to accept the first TCP\n        or UDP packet of an inbound IPsec connection as long as\n        it is secured, but not encrypted, using IPsec.\n        Once the first packet is processed, the server will\n        re-negotiate the connection and upgrade it so that\n        all subsequent communications are fully encrypted.\n      - If action=bypass, the remote computer group must be specified when dir=in.\n      - If service=any, the rule applies only to services.\n      - ICMP type or code can be \"any\".\n      - Edge can only be specified for inbound rules.\n      - AuthEnc and authnoencap cannot be used together.\n      - Authdynenc is valid only when dir=in.\n      - When authnoencap is set, the security=authenticate option becomes an\n        optional parameter.\n\nExamples:\n\n      Add an inbound rule with no encapsulation security for browser.exe:\n      netsh advfirewall firewall add rule name=\"allow browser\"\n      dir=in program=\"c:\\programfiles\\browser\\browser.exe\"\n      security=authnoencap action=allow\n\n      Add an outbound rule for port 80:\n      netsh advfirewall firewall add rule name=\"allow80\"\n      protocol=TCP dir=out localport=80 action=block\n\n      Add an inbound rule requiring security and encryption\n      for TCP port 80 traffic:\n      netsh advfirewall firewall add rule\n      name=\"Require Encryption for Inbound TCP/80\"\n      protocol=TCP dir=in localport=80 security=authdynenc\n      action=allow\n\n      Add an inbound rule for browser.exe and require security\n      netsh advfirewall firewall add rule name=\"allow browser\"\n      dir=in program=\"c:\\program files\\browser\\browser.exe\"\n      security=authenticate action=allow\n\n      Add an authenticated firewall bypass rule for group\n      acmedomain\\scanners identified by a SDDL string:\n      netsh advfirewall firewall add rule name=\"allow scanners\"\n      dir=in rmtcomputergrp=<SDDL string> action=bypass\n      security=authenticate\n\n      Add an outbound allow rule for local ports 5000-5010 for udp-\n      Add rule name=\"Allow port range\" dir=out protocol=udp localport=5000-5010 action=allow"
+    ]
+  },
+  "sha256": "5aea8061015b0d24ae28e46e8ea75bde7b378664a4bd1167b70f91fc8a49c537",
+  "compressed_bytes": 5080415,
+  "extracted_application_bytes": 13087780,
+  "limitations": [
+    "same-version replacement only",
+    "baseline payload omits private engines and model packs",
+    "no signing/notarization claim"
+  ],
+  "verification": {
+    "run_id": 46260285133,
+    "job_id": 141338147788,
+    "workflow_url": "https://github.com/ahmad-v/speech-studio/actions/runs/46260285133",
+    "job_url": "https://github.com/ahmad-v/speech-studio/actions/runs/46260285133/job/141338147788",
+    "artifact_id": 15309937159,
+    "source_commit": "7dffe9ced03a06573e60a7bd138d11a7f1ad3224"
+  }
+}
