@@ -51,17 +51,27 @@
       "operation": "ocr-pdf",
       "description": "Create a searchable raster-page PDF from a 1–20-page source using the private English OCR pack. Optional JSON {\"pages\":[2,4]} selects unique 1-based pages in output order; blank processes all pages. Original structure is not retained.",
       "status": "implemented-unverified",
-      "targets": [],
-      "fixture_status": "Selected page parsing tests (defaults, order, duplicates, invalid bounds, size and unknown-key rejection) pass locally with OCR feature. Packaged render/OCR integration and Linux x64/ARM64 offline bundle verification pending."
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "aarch64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "fixture_status": "Extracted offline pack smoke passed selected-page searchable-PDF OCR, page-text isolation, no-overwrite and network-denial checks on all five native targets. Linux x64/ARM64: run 46293270038 per-target jobs; Windows x64: 46297045233; Apple Silicon: 46302629528; Windows ARM64 standalone OCR pack: 46309087669. English-only; installer lifecycle is not verified."
     },
     {
       "operation": "ocr-png",
       "description": "Experimental English PNG OCR with a hash-verified application-private Tesseract pack; uses Localwright EngineRuntime where loader and platform launch requirements permit",
       "status": "implemented-unverified",
       "targets": [
-        "x86_64-unknown-linux-gnu"
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "aarch64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
       ],
-      "fixture_status": "Linux x64 smoke passed"
+      "fixture_status": "Extracted offline pack smoke recognized the English PNG reference on all five native targets. Windows ARM64 standalone OCR pack: run 46309087669, job 141491130953. See docs/ENGINE_PACK_ACCEPTANCE.json; installer lifecycle is not verified."
     },
     {
       "operation": "docx-text",
@@ -206,9 +216,12 @@
       "description": "Optional Localwright EngineRuntime route to pinned private Pandoc 3.14 for structural TXT/Markdown/HTML/DOCX/ODT/EPUB/LaTeX conversion; no PDF rendering or layout-fidelity claim",
       "status": "implemented-unverified",
       "targets": [
-        "x86_64-unknown-linux-gnu"
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "aarch64-apple-darwin",
+        "x86_64-pc-windows-msvc"
       ],
-      "fixture_status": "Direct pinned Pandoc Linux x64 smoke passed Markdown-to-DOCX, DOCX-to-Markdown with Unicode, and Markdown-to-EPUB; application operation, network trace and package workflow await hosted Integration."
+      "fixture_status": "Extracted offline Pandoc 3.14 app packs passed Markdown-to-HTML structural conversion with Unicode and metadata on Linux x64/ARM64 (per-target jobs in run 46293270038), Apple Silicon (46302629528), and Windows x64 (46297045233). Windows ARM64 is unsupported because no reviewed native Pandoc asset exists. No layout-fidelity or PDF-rendering claim; installer lifecycle is not verified."
     }
   ]
 }
