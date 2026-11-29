@@ -33,6 +33,12 @@ class OfflineEditionTests(unittest.TestCase):
         self.assertIn("DOCUMENT_OCR_REQUIRE_WINDOWS_FIREWALL", workflow)
         self.assertIn("DOCUMENT_OCR_REQUIRE_MAC_SANDBOX", workflow)
 
+    def test_workflow_selects_focus_targets_before_expanding_native_matrix(self):
+        workflow = (Path(__file__).parents[1] / ".github/workflows/offline-edition.yml").read_text(encoding="utf-8")
+        self.assertIn("targets: ${{ steps.select.outputs.targets }}", workflow)
+        self.assertIn("target: ${{ fromJSON(needs.plan.outputs.targets) }}", workflow)
+        self.assertNotIn("inputs.target == matrix.target", workflow)
+
     def test_windows_offline_firewall_rules_are_per_executable_and_removed(self):
         source = (Path(__file__).parents[1] / "packaging/offline_edition.py").read_text(encoding="utf-8")
         self.assertIn("$programs[$i]", source)
