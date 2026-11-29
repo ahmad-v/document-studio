@@ -14,11 +14,30 @@ class OfflineEditionTests(unittest.TestCase):
         self.assertIn("aarch64-unknown-linux-gnu) pandoc_asset=pandoc-3.14-linux-arm64.tar.gz", workflow)
         self.assertIn('"https://github.com/jgm/pandoc/releases/download/3.14/$pandoc_asset"', workflow)
 
-    def test_non_linux_target_is_not_advertised_as_combined_offline_edition(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            with self.assertRaisesRegex(ValueError, "Linux targets only"):
-                build(root / "app.exe", root / "pandoc", root / "ocr", root / "out", "x86_64-pc-windows-msvc")
+    def test_only_native_pandoc_targets_with_ocr_packaged_smokes_are_advertised(self):
+        from offline_edition import SUPPORTED_TARGETS
+
+        self.assertEqual(SUPPORTED_TARGETS, {
+            "x86_64-unknown-linux-gnu",
+            "aarch64-unknown-linux-gnu",
+            "aarch64-apple-darwin",
+            "x86_64-pc-windows-msvc",
+        })
+        self.assertNotIn("aarch64-pc-windows-msvc", SUPPORTED_TARGETS)
+
+    def test_native_pandoc_asset_selection_excludes_windows_arm64(self):
+        workflow = (Path(__file__).parents[1] / ".github/workflows/offline-edition.yml").read_text(encoding="utf-8")
+        self.assertIn("aarch64-apple-darwin) pandoc_asset=pandoc-3.14-arm64-macOS.zip", workflow)
+        self.assertIn("x86_64-pc-windows-msvc) pandoc_asset=pandoc-3.14-windows-x86_64.zip", workflow)
+        self.assertNotIn("aarch64-pc-windows-msvc) pandoc_asset=", workflow)
+        self.assertIn("DOCUMENT_OCR_REQUIRE_WINDOWS_FIREWALL", workflow)
+        self.assertIn("DOCUMENT_OCR_REQUIRE_MAC_SANDBOX", workflow)
+
+    def test_windows_offline_firewall_rules_are_per_executable_and_removed(self):
+        source = (Path(__file__).parents[1] / "packaging/offline_edition.py").read_text(encoding="utf-8")
+        self.assertIn("$programs[$i]", source)
+        self.assertIn("-Profile Domain,Private,Public", source)
+        self.assertIn("Remove-NetFirewallRule -Name", source)
 
     def test_private_pandoc_files_merge_under_existing_engines_directory(self):
         with tempfile.TemporaryDirectory() as temporary:
