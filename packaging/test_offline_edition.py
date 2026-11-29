@@ -7,7 +7,14 @@ from subprocess import CompletedProcess, TimeoutExpired
 from unittest.mock import patch
 import zipfile
 
-from offline_edition import build, copy_pack_files, run_offline, verify_pandoc_in_bundle, write_bundle_zip
+from offline_edition import (
+    build,
+    copy_pack_files,
+    extract_bundle_zip,
+    run_offline,
+    verify_pandoc_in_bundle,
+    write_bundle_zip,
+)
 from offline_matrix import matrix_for_event
 from pandoc_engine import TARGETS, descriptor, digest, provenance
 from package import CFG
@@ -32,6 +39,27 @@ class OfflineEditionTests(unittest.TestCase):
                 info = result.getinfo("document-studio/payload.bin")
                 self.assertEqual(info.date_time, (1980, 1, 1, 0, 0, 0))
                 self.assertEqual(result.read(info), b"offline payload")
+
+    @unittest.skipUnless(os.name == "posix", "Unix executable modes are POSIX-specific")
+    def test_extracted_bundle_restores_executable_modes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = root / "document-studio"
+            bundle.mkdir()
+            binary = bundle / "engines" / "tesseract" / "tesseract"
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"synthetic executable")
+            binary.chmod(0o755)
+            archive = root / "edition.zip"
+            write_bundle_zip(bundle, archive)
+            extracted = root / "extracted"
+            extracted.mkdir()
+
+            extract_bundle_zip(archive, extracted)
+
+            restored = extracted / "document-studio" / "engines" / "tesseract" / "tesseract"
+            self.assertEqual(restored.stat().st_mode & 0o777, 0o755)
+            self.assertTrue(os.access(restored, os.X_OK))
 
     def test_private_engine_workflow_selects_native_pandoc_asset(self):
         workflow = (Path(__file__).parents[1] / ".github/workflows/offline-edition.yml").read_text(encoding="utf-8")
@@ -163,11 +191,11 @@ class OfflineEditionTests(unittest.TestCase):
             invocation = run.call_args.args[0]
             profile = invocation[2]
             self.assertIn("(allow process-fork)", profile)
-            self.assertIn("(allow process-exec)", profile)
+            self.assertIn('(allow process-exec (literal "', profile)
             self.assertIn("(deny network*)", profile)
             portable = (Path(__file__).parents[1] / "packaging/portable.py").read_text(encoding="utf-8")
             self.assertIn("(allow process-fork)", portable)
-            self.assertIn("(allow process-exec)", portable)
+            self.assertIn("(allow process-exec (literal", portable)
             self.assertIn("(deny network*)", portable)
 
     def test_private_pandoc_files_merge_under_existing_engines_directory(self):

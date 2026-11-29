@@ -17,7 +17,13 @@ from package import CFG, R, check_binary, payload, validate_host
 from pandoc_engine import TARGETS as PANDOC_TARGETS, descriptor as pandoc_descriptor
 from pandoc_engine import digest as sha256_file, provenance as pandoc_provenance
 from pandoc_engine import verify_pack as verify_pandoc_pack
-from portable import private_ocr_executable, stage_ocr, verify_extracted_ocr_pack, smoke_ocr
+from portable import (
+    mac_network_denied_profile,
+    private_ocr_executable,
+    stage_ocr,
+    verify_extracted_ocr_pack,
+    smoke_ocr,
+)
 
 SUPPORTED_TARGETS = frozenset({
     "x86_64-unknown-linux-gnu",
@@ -41,6 +47,43 @@ def write_bundle_zip(bundle: Path, archive: Path) -> None:
             info.external_attr = (stat.S_IFREG | (path.stat().st_mode & 0o777)) << 16
             with path.open("rb") as source, output_zip.open(info, "w") as destination:
                 shutil.copyfileobj(source, destination, length=1024 * 1024)
+
+
+def extract_bundle_zip(archive: Path, destination: Path) -> None:
+    """Safely extract our bundle and restore its recorded Unix executable modes."""
+    root = destination.resolve()
+    total = 0
+    with zipfile.ZipFile(archive) as source:
+        for info in source.infolist():
+            member = Path(*Path(info.filename).parts)
+            if Path(info.filename).is_absolute() or "\\" in info.filename or ".." in member.parts:
+                raise ValueError("Offline ZIP contains an unsafe member path")
+            mode = info.external_attr >> 16
+            kind = stat.S_IFMT(mode)
+            is_directory = info.is_dir() or info.filename.endswith("/")
+            if kind not in (0, stat.S_IFDIR if is_directory else stat.S_IFREG):
+                raise ValueError("Offline ZIP contains a link or special file")
+            total = total + info.file_size
+            if total > 2 * 1024 * 1024 * 1024:
+                raise ValueError("Offline ZIP expanded size exceeds the development limit")
+            target = root.joinpath(*member.parts)
+            if not target.resolve().is_relative_to(root):
+                raise ValueError("Offline ZIP member escaped its extraction root")
+            if is_directory:
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            copied = 0
+            with source.open(info) as input_file, target.open("xb") as output_file:
+                for chunk in iter(lambda: input_file.read(1024 * 1024), b""):
+                    copied += len(chunk)
+                    if copied > info.file_size:
+                        raise ValueError("Offline ZIP member exceeded its declared size")
+                    output_file.write(chunk)
+            if copied != info.file_size:
+                raise ValueError("Offline ZIP member was truncated")
+            if os.name == "posix" and info.create_system == 3 and kind == stat.S_IFREG:
+                os.chmod(target, mode & 0o777)
 
 
 def copy_pack_files(source: Path, bundle: Path) -> None:
@@ -98,8 +141,10 @@ def run_offline(command, root: Path, trace: Path, bundle: Path, target: str, tim
         sandbox = shutil.which("sandbox-exec")
         if not sandbox:
             raise RuntimeError("sandbox-exec is required for the macOS network-denied smoke")
+        pandoc = bundle / PANDOC_TARGETS[target]["executable"]
+        tesseract = private_ocr_executable(command[0], target)
         result = subprocess.run(
-            [sandbox, "-p", "(version 1)(allow default)(allow process-fork)(allow process-exec)(deny network*)", *map(str, command)],
+            [sandbox, "-p", mac_network_denied_profile([command[0], pandoc, tesseract]), *map(str, command)],
             cwd=root, env={"PATH": os.defpath, "LC_ALL": "C"}, capture_output=True,
             text=True, encoding="utf-8", timeout=timeout, check=False,
         )
@@ -218,7 +263,10 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
             "OCR is experimental and English-only. Pandoc conversion is structural, not layout-preserving; it does not render PDF.\n",
             encoding="utf-8",
         )
-        smoke_bundle(bundle, target)
+        try:
+            smoke_bundle(bundle, target)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            raise RuntimeError(f"Original staged offline bundle smoke failed: {error}") from error
         extracted = root / "extracted"
         extracted.mkdir()
         if "windows" in target or "apple" in target:
@@ -228,14 +276,17 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
                 bad = input_zip.testzip()
                 if bad:
                     raise ValueError(f"Offline edition ZIP failed CRC check: {bad}")
-                input_zip.extractall(extracted)
+            extract_bundle_zip(archive, extracted)
         else:
             archive = root / f"document-studio-{target}-offline-engines-unsigned.tar.gz"
             with tarfile.open(archive, "x:gz") as output_tar:
                 output_tar.add(bundle, arcname=name, recursive=True)
             with tarfile.open(archive, "r:gz") as input_tar:
                 input_tar.extractall(extracted, filter="data")
-        smoke_bundle(extracted / name, target)
+        try:
+            smoke_bundle(extracted / name, target)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            raise RuntimeError(f"Extracted offline archive smoke failed: {error}") from error
         output.mkdir(parents=True, exist_ok=False)
         final_archive = output / archive.name
         shutil.copy2(archive, final_archive)
