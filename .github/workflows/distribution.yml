@@ -196,8 +196,8 @@ jobs:
           python3 packaging/package.py --target "$BUILD_TARGET" --format deb --development-unsigned \
             --package-version '0.1.0~alpha2' --binary "target/$BUILD_TARGET/release/document-studio" \
             --output-dir dist/lifecycle/v2
-          deb1="$(find dist/lifecycle/v1 -name '*.deb' -print -quit)"
-          deb2="$(find dist/lifecycle/v2 -name '*.deb' -print -quit)"
+          deb1="$(realpath "$(find dist/lifecycle/v1 -name '*.deb' -print -quit)")"
+          deb2="$(realpath "$(find dist/lifecycle/v2 -name '*.deb' -print -quit)")"
           test -n "$deb1" && test -n "$deb2"
           expected_deb_arch=amd64
           if [[ "$EXPECTED_ARCH" == ARM64 ]]; then expected_deb_arch=arm64; fi
@@ -227,8 +227,8 @@ jobs:
           BUILD_TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          deb1="$(find dist/lifecycle/v1 -name '*.deb' -print -quit)"
-          deb2="$(find dist/lifecycle/v2 -name '*.deb' -print -quit)"
+          deb1="$(realpath "$(find dist/lifecycle/v1 -name '*.deb' -print -quit)")"
+          deb2="$(realpath "$(find dist/lifecycle/v2 -name '*.deb' -print -quit)")"
           export XDG_CONFIG_HOME="$RUNNER_TEMP/user-config"
           mkdir -p "$XDG_CONFIG_HOME/document-studio"
           printf '{"schema_version":1,"theme":"Modern Dark","scale":100,"follow_system_appearance":false}\n' > "$XDG_CONFIG_HOME/document-studio/workbench.json"
