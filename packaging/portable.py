@@ -8,15 +8,24 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import uuid
 import zipfile
 from pathlib import Path
 
 from dependency_notices import collect
 from package import CFG, R, TARGETS, check_binary, payload, validate_host
 
+OCR_PACK_TARGETS = frozenset({
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+})
+
 
 def stage_ocr(source, bundle, target):
-    """Stage a reviewed Linux OCR pack without including unrelated source files."""
+    """Stage a reviewed native OCR pack without including unrelated source files."""
 
     def digest(path, expected, limit):
         if not isinstance(expected, str) or len(expected) != 64:
@@ -28,13 +37,15 @@ def stage_ocr(source, bundle, target):
         if actual != expected:
             raise ValueError(f"OCR provenance SHA-256 does not match {path.name}")
 
+    windows = "windows" in target
+    executable_name = "tesseract.exe" if windows else "tesseract"
     required_files = (
-        "tesseract", "libraries.json", "model-provenance.json",
+        executable_name, "libraries.json", "model-provenance.json",
         "tessdata/eng.traineddata",
     )
     directories = {
         source: {
-            "tesseract", "libraries.json", "model-provenance.json",
+            executable_name, "libraries.json", "model-provenance.json",
             "lib", "notices", "tessdata",
         },
         source / "tessdata": {"eng.traineddata"},
@@ -56,7 +67,7 @@ def stage_ocr(source, bundle, target):
     if provenance.get("schema_version") != 1:
         raise ValueError("Unsupported OCR provenance schema")
     checks = {
-        "tesseract": (provenance.get("engine", {}).get("binary_sha256"), 64 * 1024 * 1024),
+        executable_name: (provenance.get("engine", {}).get("binary_sha256"), 64 * 1024 * 1024),
         "tessdata/eng.traineddata": (provenance.get("model", {}).get("sha256"), 64 * 1024 * 1024),
         "libraries.json": (provenance.get("private_library_manifest_sha256"), 64 * 1024),
         "notices/Tessdata-fast-LICENSE": (provenance.get("model", {}).get("license_sha256"), 64 * 1024),
@@ -70,6 +81,8 @@ def stage_ocr(source, bundle, target):
         if directory.is_symlink() or not directory.is_dir():
             raise ValueError(f"Expected real OCR pack directory: {name}")
         entries = sorted(directory.iterdir())
+        if (name == "lib" and "linux" not in target and len(entries) == 0):
+            continue
         if not 1 <= len(entries) <= 128:
             raise ValueError(f"Invalid OCR pack entry count in {name}")
         files.extend(f"{name}/{entry.name}" for entry in entries)
@@ -84,21 +97,78 @@ def stage_ocr(source, bundle, target):
         total += size
         if size > 64 * 1024 * 1024 or total > 384 * 1024 * 1024:
             raise ValueError("OCR pack exceeds file or total size limit")
-        if relative == "tesseract" or relative.startswith("lib/"):
+        if relative == executable_name or relative.startswith("lib/"):
             check_binary(original, target)
         path = destination / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(original, path)
 
 
-def smoke_ocr(command, directory):
-    fixture = R / "tests/fixtures/ocr-english.png"
+def private_ocr_executable(application, target):
+    """Return the app-relative engine path, independent of tracing wrappers."""
+    executable = "tesseract.exe" if "windows" in target else "tesseract"
+    return Path(application).parent / "engines" / "tesseract" / executable
+
+
+def verify_extracted_ocr_pack(application, target):
+    """Verify the model at the exact path the extracted application will use."""
+    engine = private_ocr_executable(application, target)
+    root = engine.parent
+    tessdata = root / "tessdata"
+    model = tessdata / "eng.traineddata"
+    provenance_path = root / "model-provenance.json"
+    for path in (engine, root, tessdata, model, provenance_path):
+        if path.is_symlink():
+            raise SystemExit(f"Extracted OCR payload contains a symlink: {path}")
+    if not engine.is_file() or not model.is_file() or not provenance_path.is_file():
+        raise SystemExit(
+            "Extracted OCR payload is incomplete: expected "
+            f"engine={engine}, traineddata={model}"
+        )
+    provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+    if provenance.get("schema_version") != 1:
+        raise SystemExit("Unsupported extracted OCR model provenance schema")
+    expected = provenance.get("model", {}).get("sha256")
+    if not isinstance(expected, str) or len(expected) != 64:
+        raise SystemExit("Extracted OCR model provenance has no SHA-256")
+    with model.open("rb") as source:
+        actual = hashlib.file_digest(source, "sha256").hexdigest()
+    if actual != expected:
+        raise SystemExit(f"Extracted OCR model SHA-256 mismatch: {model}")
+    return model, actual
+
+
+def required_network_tracer():
+    """Find strace only when the current target requires syscall tracing."""
+    if os.environ.get("DOCUMENT_OCR_REQUIRE_NETWORK_TRACE") != "1":
+        return None
     tracer = shutil.which("strace")
-    if os.environ.get("DOCUMENT_OCR_REQUIRE_NETWORK_TRACE") == "1" and not tracer:
+    if not tracer:
         raise SystemExit("strace is required for the offline OCR smoke check")
+    return tracer
+
+
+def smoke_ocr(command, directory, target):
+    fixture = R / "tests/fixtures/ocr-english.png"
+    tracer = required_network_tracer()
+
+    smoke_environment = {"PATH": os.defpath, "LC_ALL": "C"}
+    if os.name == "nt":
+        system_root = os.environ.get("SystemRoot") or os.environ.get("WINDIR")
+        if not system_root:
+            raise SystemExit("Windows SystemRoot is required for the isolated OCR smoke process")
+        smoke_environment.update(
+            {
+                "SystemRoot": system_root,
+                "WINDIR": system_root,
+                "TEMP": str(directory),
+                "TMP": str(directory),
+            }
+        )
 
     def offline_cli(arguments, name):
         network_trace = directory / f"{name}-network.trace"
+        arguments = [str(argument) for argument in arguments]
         if tracer:
             arguments = [
                 tracer,
@@ -110,16 +180,56 @@ def smoke_ocr(command, directory):
                 str(network_trace),
                 *arguments,
             ]
-        result = subprocess.run(
-            arguments,
-            cwd=directory,
-            env={"PATH": os.defpath, "LC_ALL": "C"},
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-            timeout=90,
-        )
+        sandbox = os.environ.get("DOCUMENT_OCR_REQUIRE_MAC_SANDBOX") == "1"
+        firewall = os.environ.get("DOCUMENT_OCR_REQUIRE_WINDOWS_FIREWALL") == "1"
+        if sandbox:
+            sandbox_exec = shutil.which("sandbox-exec")
+            if not sandbox_exec:
+                raise SystemExit("sandbox-exec is required to verify the macOS offline OCR route")
+            arguments = [sandbox_exec, "-p", "(version 1)(allow default)(deny network*)", *arguments]
+
+        rule_names = []
+        if firewall:
+            if os.name != "nt":
+                raise SystemExit("Windows Firewall OCR smoke must run on Windows")
+            prefix = "LocalwrightOcr" + uuid.uuid4().hex
+            # OCR CLI arguments end with settings; the executable is argv[0].
+            app_path = Path(command).resolve()
+            engine_path = private_ocr_executable(command, target)
+            if not engine_path.is_file():
+                raise SystemExit(
+                    f"Packaged private Tesseract executable is missing: {engine_path}"
+                )
+            powershell = (
+                "$ErrorActionPreference='Stop'; "
+                f"New-NetFirewallRule -Name '{prefix}-app' -DisplayName '{prefix}-app' "
+                f"-Direction Outbound -Action Block -Profile Any -Program '{str(app_path).replace(chr(39), chr(39)*2)}' | Out-Null; "
+                f"New-NetFirewallRule -Name '{prefix}-engine' -DisplayName '{prefix}-engine' "
+                f"-Direction Outbound -Action Block -Profile Any -Program '{str(engine_path.resolve()).replace(chr(39), chr(39)*2)}' | Out-Null"
+            )
+            subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", powershell], check=True, capture_output=True, text=True)
+            rule_names = [prefix + "-app", prefix + "-engine"]
+        try:
+            result = subprocess.run(
+                arguments,
+                cwd=directory,
+                env=smoke_environment,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+                timeout=90,
+            )
+        finally:
+            if rule_names:
+                cleanup = "; ".join(
+                    f"Get-NetFirewallRule -Name '{name}' -ErrorAction SilentlyContinue | Remove-NetFirewallRule"
+                    for name in rule_names
+                )
+                subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cleanup],
+                    check=True, capture_output=True, text=True,
+                )
         if result.returncode:
             raise SystemExit(f"Packaged OCR command failed: {result.stderr.strip()}")
         if tracer:
@@ -181,7 +291,7 @@ def smoke_ocr(command, directory):
             '{"pages":[2]}',
         ],
         cwd=directory,
-        env={"PATH": os.defpath, "LC_ALL": "C"},
+        env=smoke_environment,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -200,8 +310,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--ocr-pack", type=Path, help="reviewed matching Linux Tesseract pack directory")
     args = parser.parse_args()
-    if args.ocr_pack and "linux" not in args.target:
-        parser.error("OCR portable previews currently support Linux targets only")
+    if args.ocr_pack and args.target not in OCR_PACK_TARGETS:
+        parser.error("OCR portable previews require a target with a native private engine pack builder")
 
     validate_host(args.target)
     name = CFG["name"]
@@ -264,7 +374,9 @@ def main():
         if has_ocr != bool(args.ocr_pack):
             raise SystemExit("OCR-enabled binary and private OCR pack must be supplied together")
         if args.ocr_pack:
-            smoke_ocr(command, extracted)
+            model_path, model_digest = verify_extracted_ocr_pack(command, args.target)
+            print(f"Verified extracted OCR traineddata: {model_path} (SHA-256 {model_digest})")
+            smoke_ocr(command, extracted, args.target)
 
         with archive.open("rb") as source:
             digest = hashlib.file_digest(source, "sha256").hexdigest()

@@ -2,9 +2,11 @@
 import hashlib
 import importlib.util
 import io
+import json
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 MODULE_SPEC = importlib.util.spec_from_file_location(
@@ -50,7 +52,14 @@ class PandocPackTests(unittest.TestCase):
         executable = pack / "engines/pandoc/bin/pandoc"
         self.assertEqual(executable.read_bytes(), self.binary)
         self.assertTrue(executable.stat().st_mode & 0o111)
-        self.assertIn("GPL-2.0-or-later", (pack / "engines/manifest.json").read_text())
+        manifest = json.loads((pack / "engines/manifest.json").read_text())
+        self.assertIn("GPL-2.0-or-later", json.dumps(manifest))
+        self.assertNotIn("provenance", manifest)
+        provenance = json.loads(
+            (pack / "engines/pandoc-provenance.json").read_text()
+        )
+        self.assertEqual(provenance["target"], PACKER.DEFAULT_TARGET)
+        self.assertEqual(provenance["source_sha256"], PACKER.digest(self.source_archive))
         self.assertEqual(
             (pack / "third-party/Pandoc" / PACKER.SOURCE_ASSET).read_bytes(),
             self.source_bytes,
@@ -70,6 +79,57 @@ class PandocPackTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "regular file"):
             PACKER.extract_binary(self.archive, destination)
         self.assertFalse(destination.exists())
+
+    def test_stages_a_hash_pinned_windows_zip_with_platform_executable_path(self):
+        target = "x86_64-pc-windows-msvc"
+        spec = PACKER.TARGETS[target]
+        archive_path = self.root / "pandoc-windows.zip"
+        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(spec["member"], self.binary)
+        pack = PACKER.create_pack(
+            archive_path,
+            self.root / "windows-pack",
+            self.source_archive,
+            archive_size=archive_path.stat().st_size,
+            archive_sha256=PACKER.digest(archive_path),
+            source_size=self.source_archive.stat().st_size,
+            source_sha256=PACKER.digest(self.source_archive),
+            target=target,
+        )
+        executable = pack / spec["executable"]
+        self.assertEqual(executable.read_bytes(), self.binary)
+        manifest = json.loads((pack / "engines/manifest.json").read_text())
+        self.assertEqual(manifest["engines"][0]["executable"], spec["executable"])
+        provenance = json.loads(
+            (pack / "engines/pandoc-provenance.json").read_text()
+        )
+        self.assertEqual(provenance["target"], target)
+        PACKER.verify_pack(pack, PACKER.digest(executable), PACKER.digest(self.source_archive), target)
+
+    def test_resource_limit_accepts_the_pinned_windows_executable_size(self):
+        # Recorded from the exact SHA-pinned Pandoc 3.14 Windows x64 release
+        # archive; this guard prevents an accidentally undersized unzip cap.
+        self.assertGreaterEqual(PACKER.MAX_BINARY_BYTES, 240_978_696)
+
+    def test_license_notice_hash_is_independent_of_checkout_newlines(self):
+        canonical = b"Copyright line one\nCopyright line two\n"
+        expected = hashlib.sha256(canonical).hexdigest()
+        notice = self.root / "COPYING.md"
+        notice.write_bytes(b"Copyright line one\r\nCopyright line two\r\n")
+        self.assertEqual(PACKER.verified_notice_bytes(notice, expected), canonical)
+
+    def test_rejects_zip_symlink_executable(self):
+        target = "aarch64-apple-darwin"
+        spec = PACKER.TARGETS[target]
+        archive_path = self.root / "pandoc-mac.zip"
+        info = zipfile.ZipInfo(spec["member"])
+        info.create_system = 3
+        info.external_attr = (0o120777 << 16)
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            archive.writestr(info, b"../../outside")
+        with self.assertRaisesRegex(ValueError, "regular file"):
+            PACKER.extract_binary(archive_path, self.root / "unsafe", target)
+        self.assertFalse((self.root / "unsafe").exists())
 
 
 if __name__ == "__main__":

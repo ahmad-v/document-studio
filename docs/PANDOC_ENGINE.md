@@ -1,0 +1,33 @@
+# Private Pandoc conversion engine
+
+Document Studio uses a versioned Localwright engine manifest to discover and verify the Pandoc executable beside the application. The conversion route is structural: it supports the formats reported by Pandoc (including Markdown, HTML, DOCX, ODT, EPUB, LaTeX, and plain text), but does not claim layout-preserving Office conversion or PDF rendering. PDF preview/rendering remains a separate native route.
+
+## Pinned native assets
+
+Pandoc 3.14 upstream release assets are pinned by exact size and SHA-256 in `packaging/pandoc_engine.py`. The packager extracts only the expected regular executable, caps its size, and writes a platform-correct executable path into the private engine manifest. Each pack also carries the checked-in Pandoc license/copyright notices and exact corresponding Hackage source archive, which the packager verifies against its own pin.
+
+| Target | Upstream asset | Availability | Pack verification |
+|---|---|---|---|
+| Linux x64 | `pandoc-3.14-linux-amd64.tar.gz` | Asset pinned; prior Linux x64 conversion pack workflow exists | Linux x64 workflow |
+| Linux ARM64 | `pandoc-3.14-linux-arm64.tar.gz` | Asset pinned | Native architecture workflow |
+| macOS Apple Silicon | `pandoc-3.14-arm64-macOS.zip` | Asset pinned | Native architecture workflow |
+| Windows x64 | `pandoc-3.14-windows-x86_64.zip` | Asset pinned | Native architecture workflow |
+| Windows ARM64 | No upstream 3.14 release asset | Not bundled or advertised as a verified pack | Requires a reviewed reproducible native build or compatible upstream asset |
+
+The native workflows are manually dispatched and create unsigned, short-lived development artifacts. A workflow definition or successful archive staging test alone is not evidence that a target passed: record the corresponding run and job result before marking that target verified. The cross-architecture workflow runs Pandoc itself on its native runner, converts a representative Markdown document with Unicode, lists, a table, and a link, then verifies engine hash, manifest, notices, and corresponding source in the pack.
+
+The upstream executable and its source are distributed separately from Document Studio. The pack preserves upstream notices and source for the pinned release. Before public redistribution, review the exact upstream release's GPL obligations for the chosen distribution format, include the complete corresponding source and any required build/configuration material, and keep the application license distinct from the separately bundled engine's license. These development artifacts are not public releases.
+
+## Manual pack build
+
+On the matching native target, download that target's official release archive and the pinned source archive, then run:
+
+```sh
+python3 packaging/pandoc_engine.py pandoc-release-asset archive-output pandoc-3.14.tar.gz --target TARGET_TRIPLE
+```
+
+For Linux x64 the target triple is `x86_64-unknown-linux-gnu`; available triples are defined by `TARGETS` in the packager. Do not cross-label an asset for a different architecture. The packer's hash and archive-layout tests run with:
+
+```sh
+python3 packaging/test_pandoc_engine.py -v
+```
