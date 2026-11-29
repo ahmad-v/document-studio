@@ -10,6 +10,7 @@ on:
         options:
           - portable-preview
           - configured-packages
+          - linux-deb-lifecycle
         default: portable-preview
 
 permissions:
@@ -139,6 +140,146 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - run: echo "::notice::Configured package matrix is retained in packaging/config.json and packaging/package.py, but no package is built until the provisional identity and maintainer are approved. No release or publication was performed."
+
+  linux-deb-lifecycle:
+    name: Unsigned DEB install lifecycle (${{ matrix.target }})
+    if: inputs.mode == 'linux-deb-lifecycle'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            arch: X64
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            arch: ARM64
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verify native runner architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: test "$RUNNER_ARCH" = "$EXPECTED_ARCH"
+      - name: Install package verification tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev xvfb strace desktop-file-utils
+      - name: Cache Cargo dependencies and target output
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            target
+          key: document-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('rust-toolchain.toml') }}-release-default-gui-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            document-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('rust-toolchain.toml') }}-release-default-gui-
+      - name: Build native application binary
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+          CARGO_PROFILE_RELEASE_STRIP: symbols
+        run: cargo build --locked --release --target "$BUILD_TARGET"
+      - name: Construct and verify unsigned development DEBs
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          python3 packaging/package.py --target "$BUILD_TARGET" --format deb --development-unsigned \
+            --package-version '0.1.0~alpha1' --binary "target/$BUILD_TARGET/release/document-studio" \
+            --output-dir dist/lifecycle/v1
+          python3 packaging/package.py --target "$BUILD_TARGET" --format deb --development-unsigned \
+            --package-version '0.1.0~alpha2' --binary "target/$BUILD_TARGET/release/document-studio" \
+            --output-dir dist/lifecycle/v2
+          deb1="$(find dist/lifecycle/v1 -name '*.deb' -print -quit)"
+          deb2="$(find dist/lifecycle/v2 -name '*.deb' -print -quit)"
+          test -n "$deb1" && test -n "$deb2"
+          expected_deb_arch=amd64
+          if [[ "$EXPECTED_ARCH" == ARM64 ]]; then expected_deb_arch=arm64; fi
+          test "$(dpkg-deb -f "$deb1" Architecture)" = "$expected_deb_arch"
+          test "$(dpkg-deb -f "$deb1" Version)" = '0.1.0~alpha1'
+          dpkg-deb -c "$deb1" | grep -q 'usr/share/doc/document-studio/THIRD_PARTY_NOTICES.md'
+          python3 - <<'PY'
+          import json
+          with open("packaging/config.json", encoding="utf-8") as source:
+              assert json.load(source)["approved_identity"] is False
+          PY
+          mkdir -p "$RUNNER_TEMP/package-content"
+          dpkg-deb -x "$deb1" "$RUNNER_TEMP/package-content"
+          grep -q 'identity remains provisional and unapproved' "$RUNNER_TEMP/package-content/usr/lib/document-studio/PAYLOAD_STATUS.txt"
+          grep -q 'provisional package identifier' "$RUNNER_TEMP/package-content/usr/lib/document-studio/PROVISIONAL_PACKAGE_IDENTITY.txt"
+          desktop-file-validate packaging/linux/org.localwright.DocumentStudio.desktop
+          (cd "$(dirname "$deb1")" && sha256sum -c SHA256SUMS)
+          dpkg-deb -f "$deb1" Installed-Size
+          stat -c '%s' "$deb1"
+          mkdir -p "$RUNNER_TEMP/evidence"
+          stat -c '%s' "$deb1" > "$RUNNER_TEMP/evidence/compressed-bytes.txt"
+          dpkg-deb -f "$deb1" Installed-Size > "$RUNNER_TEMP/evidence/installed-kib.txt"
+          dpkg-deb -f "$deb1" Architecture > "$RUNNER_TEMP/evidence/package-architecture.txt"
+          cp "$deb1" "$deb2" "$RUNNER_TEMP/evidence/"
+      - name: Install, launch, upgrade, and uninstall while preserving user data
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          deb1="$(find dist/lifecycle/v1 -name '*.deb' -print -quit)"
+          deb2="$(find dist/lifecycle/v2 -name '*.deb' -print -quit)"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/user-config"
+          mkdir -p "$XDG_CONFIG_HOME/document-studio"
+          printf '{"schema_version":1,"theme":"Modern Dark","scale":100,"follow_system_appearance":false}\n' > "$XDG_CONFIG_HOME/document-studio/workbench.json"
+          printf 'preserve-me\n' > "$XDG_CONFIG_HOME/document-studio/lifecycle-sentinel.txt"
+          sudo apt-get install -y "$deb1"
+          dpkg-query -W -f='${Status} ${Version}\n' document-studio | grep -q 'install ok installed 0.1.0~alpha1'
+          ldd /usr/lib/document-studio/document-studio | tee "$RUNNER_TEMP/evidence/ldd.txt"
+          if grep -q 'not found' "$RUNNER_TEMP/evidence/ldd.txt"; then exit 1; fi
+          desktop=/usr/share/applications/org.localwright.DocumentStudio.desktop
+          desktop-file-validate "$desktop"
+          test -f /usr/share/metainfo/org.localwright.DocumentStudio.metainfo.xml
+          test -f /usr/share/icons/hicolor/scalable/apps/org.localwright.DocumentStudio.svg
+          du -sb /usr/lib/document-studio > "$RUNNER_TEMP/evidence/installed-bytes.txt"
+          /usr/bin/document-studio --cli --help > "$RUNNER_TEMP/evidence/cli-help.txt"
+          trace="$RUNNER_TEMP/evidence/network.trace"
+          strace -f -qq -e trace=network -o "$trace" /usr/bin/document-studio --cli --help
+          if grep -Eq 'socket\(AF_INET6?,|connect\(.*sa_family=AF_INET6?|sendto\(.*sa_family=AF_INET6?|sendmsg\(.*sa_family=AF_INET6?' "$trace"; then
+            echo 'The headless installed CLI attempted IP network access' >&2
+            exit 1
+          fi
+          set +e
+          xvfb-run -a timeout --signal=TERM --kill-after=5s 12s /usr/lib/document-studio/document-studio > "$RUNNER_TEMP/evidence/gui.log" 2>&1
+          gui_status=$?
+          set -e
+          if grep -Eiq 'panicked at|thread .* panicked|panic occurred' "$RUNNER_TEMP/evidence/gui.log"; then exit 1; fi
+          case "$gui_status" in 0|124|143) ;; *) cat "$RUNNER_TEMP/evidence/gui.log"; exit "$gui_status" ;; esac
+          sudo apt-get install -y "$deb2"
+          dpkg-query -W -f='${Status} ${Version}\n' document-studio | grep -q 'install ok installed 0.1.0~alpha2'
+          python3 - "$XDG_CONFIG_HOME/document-studio/workbench.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as source:
+              preferences = json.load(source)
+          assert preferences == {"schema_version": 1, "theme": "Modern Dark", "scale": 100, "follow_system_appearance": False}
+          PY
+          test "$(cat "$XDG_CONFIG_HOME/document-studio/lifecycle-sentinel.txt")" = preserve-me
+          sudo apt-get remove -y document-studio
+          test ! -e /usr/lib/document-studio/document-studio
+          test ! -e /usr/bin/document-studio
+          test ! -e /usr/share/applications/org.localwright.DocumentStudio.desktop
+          test "$(cat "$XDG_CONFIG_HOME/document-studio/workbench.json")" = '{"schema_version":1,"theme":"Modern Dark","scale":100,"follow_system_appearance":false}'
+          test "$(cat "$XDG_CONFIG_HOME/document-studio/lifecycle-sentinel.txt")" = preserve-me
+          du -sb "$XDG_CONFIG_HOME" > "$RUNNER_TEMP/evidence/user-data-size-after-uninstall.txt"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: document-studio-deb-lifecycle-${{ matrix.target }}
+          path: |
+            dist/lifecycle/
+            ${{ runner.temp }}/evidence/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
 
   configured-packages:
     name: ${{ matrix.format }} (${{ matrix.target }})
