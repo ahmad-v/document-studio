@@ -47,6 +47,20 @@ class EngineAcceptanceTests(unittest.TestCase):
         self.assertIn("no reviewed native", unsupported["reason"])
         self.assertEqual(self.matrix["installation_lifecycle"], "not_verified_by_engine_pack_smokes")
 
+    def test_capability_registry_matches_engine_target_matrix(self):
+        registry = json.loads((ROOT / "docs/capabilities.json").read_text(encoding="utf-8"))
+        routes = {route["operation"]: route for route in registry["development_routes"]}
+        ocr_targets = sorted(self.matrix["engines"]["tesseract"]["targets"])
+        pandoc_targets = sorted(
+            target
+            for target, evidence in self.matrix["engines"]["pandoc"]["targets"].items()
+            if evidence["status"] == PASS
+        )
+        self.assertEqual(sorted(routes["ocr-png"]["targets"]), ocr_targets)
+        self.assertEqual(sorted(routes["ocr-pdf"]["targets"]), ocr_targets)
+        self.assertEqual(sorted(routes["convert-document"]["targets"]), pandoc_targets)
+        self.assertIn("ENGINE_PACK_ACCEPTANCE.json", routes["convert-document"]["fixture_status"])
+
 
 if __name__ == "__main__":
     unittest.main()

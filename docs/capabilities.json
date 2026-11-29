@@ -221,7 +221,7 @@
         "aarch64-apple-darwin",
         "x86_64-pc-windows-msvc"
       ],
-      "fixture_status": "Extracted offline Pandoc 3.14 app packs passed Markdown-to-HTML structural conversion with Unicode and metadata on Linux x64/ARM64 (per-target jobs in run 46293270038), Apple Silicon (46302629528), and Windows x64 (46297045233). Windows ARM64 is unsupported because no reviewed native Pandoc asset exists. No layout-fidelity or PDF-rendering claim; installer lifecycle is not verified."
+      "fixture_status": "Extracted offline Pandoc 3.14 app packs passed Markdown-to-HTML structural conversion with Unicode and metadata on Linux x64/ARM64 (per-target jobs in run 46293270038), Apple Silicon (46302629528), and Windows x64 (46297045233). Windows ARM64 is unsupported because no reviewed native Pandoc asset exists. No layout-fidelity or PDF-rendering claim; installer lifecycle is not verified. See docs/ENGINE_PACK_ACCEPTANCE.json."
     }
   ]
 }
