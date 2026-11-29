@@ -16,6 +16,11 @@ from pandoc_engine import TARGETS as PANDOC_TARGETS, descriptor as pandoc_descri
 from pandoc_engine import digest as sha256_file, verify_pack as verify_pandoc_pack
 from portable import stage_ocr, verify_extracted_ocr_pack, smoke_ocr
 
+SUPPORTED_TARGETS = frozenset({
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+})
+
 
 def copy_pack_files(source: Path, bundle: Path) -> None:
     """Copy only regular files from a previously verified Pandoc pack."""
@@ -112,6 +117,8 @@ def smoke_bundle(bundle: Path, target: str) -> None:
 
 
 def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target: str) -> Path:
+    if target not in SUPPORTED_TARGETS:
+        raise ValueError(f"Combined offline edition currently supports native Linux targets only: {target}")
     if target not in PANDOC_TARGETS:
         raise ValueError(f"No reviewed native Pandoc pack is available for {target}")
     validate_host(target)
@@ -169,7 +176,7 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", choices=sorted(PANDOC_TARGETS), required=True)
+    parser.add_argument("--target", choices=sorted(SUPPORTED_TARGETS), required=True)
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--pandoc-pack", type=Path, required=True)
     parser.add_argument("--ocr-pack", type=Path, required=True)

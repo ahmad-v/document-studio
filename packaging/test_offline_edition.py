@@ -2,10 +2,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from offline_edition import copy_pack_files
+from offline_edition import build, copy_pack_files
 
 
 class OfflineEditionTests(unittest.TestCase):
+    def test_non_linux_target_is_not_advertised_as_combined_offline_edition(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with self.assertRaisesRegex(ValueError, "Linux targets only"):
+                build(root / "app.exe", root / "pandoc", root / "ocr", root / "out", "x86_64-pc-windows-msvc")
+
     def test_private_pandoc_files_merge_under_existing_engines_directory(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
