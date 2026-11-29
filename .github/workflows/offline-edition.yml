@@ -1,6 +1,19 @@
 name: Offline engine edition
 
 on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - '.github/workflows/offline-edition.yml'
+      - 'packaging/offline_edition.py'
+      - 'packaging/build_ocr_pack.py'
+      - 'packaging/pandoc_engine.py'
+      - 'packaging/portable.py'
+      - 'packaging/dependency_notices.py'
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
   workflow_dispatch:
 
 permissions:
@@ -16,6 +29,7 @@ concurrency:
 
 jobs:
   linux-x64:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'offline-edition-validation'))
     name: Linux x64 private OCR and Pandoc edition
     runs-on: ubuntu-24.04
     timeout-minutes: 180
