@@ -112,9 +112,9 @@ def run_offline(command, root: Path, trace: Path, bundle: Path, target: str, tim
             "Remove-NetFirewallRule -Name ($env:LW_OFFLINE_EDITION_RULE_PREFIX + '-' + $i) "
             "-ErrorAction SilentlyContinue }"
         )
-        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", add_rules],
-                       env=env, check=True, capture_output=True, text=True)
         try:
+            subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", add_rules],
+                           env=env, check=True, capture_output=True, text=True)
             result = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True,
                                     encoding="utf-8", timeout=timeout, check=False)
         finally:

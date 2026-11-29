@@ -2,9 +2,13 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from subprocess import CompletedProcess, TimeoutExpired
+from unittest.mock import patch
 
-from offline_edition import build, copy_pack_files, verify_pandoc_in_bundle
-from pandoc_engine import descriptor, digest, provenance
+from offline_edition import build, copy_pack_files, run_offline, verify_pandoc_in_bundle
+from pandoc_engine import TARGETS, descriptor, digest, provenance
+from package import CFG
+from portable import private_ocr_executable
 
 
 class OfflineEditionTests(unittest.TestCase):
@@ -44,6 +48,67 @@ class OfflineEditionTests(unittest.TestCase):
         self.assertIn("$programs[$i]", source)
         self.assertIn("-Profile Domain,Private,Public", source)
         self.assertIn("Remove-NetFirewallRule -Name", source)
+
+    def test_windows_firewall_rules_block_all_three_payload_executables_and_are_removed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = root / "bundle"
+            app = bundle / (CFG["name"] + ".exe")
+            pandoc = bundle / TARGETS["x86_64-pc-windows-msvc"]["executable"]
+            tesseract = private_ocr_executable(app, "x86_64-pc-windows-msvc")
+            for path in (app, pandoc, tesseract):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"test")
+            success = CompletedProcess([], 0, "", "")
+            with patch("offline_edition.subprocess.run", return_value=success) as run:
+                result = run_offline([app, "--version"], root, root / "trace", bundle,
+                                     "x86_64-pc-windows-msvc")
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(run.call_count, 3)
+            add_script = run.call_args_list[0].args[0][-1]
+            execute_args = run.call_args_list[1].args[0]
+            remove_script = run.call_args_list[2].args[0][-1]
+            self.assertIn("-Direction Outbound -Action Block", add_script)
+            self.assertIn("-Profile Domain,Private,Public", add_script)
+            self.assertIn("$programs[$i]", add_script)
+            self.assertEqual(execute_args, [app, "--version"])
+            self.assertIn("Remove-NetFirewallRule -Name", remove_script)
+
+    def test_windows_firewall_cleanup_runs_if_rule_creation_fails(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = root / "bundle"
+            app = bundle / (CFG["name"] + ".exe")
+            pandoc = bundle / TARGETS["x86_64-pc-windows-msvc"]["executable"]
+            tesseract = private_ocr_executable(app, "x86_64-pc-windows-msvc")
+            for path in (app, pandoc, tesseract):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"test")
+            failure = RuntimeError("rule creation failed")
+            with patch("offline_edition.subprocess.run", side_effect=[failure, CompletedProcess([], 0, "", "")]) as run:
+                with self.assertRaisesRegex(RuntimeError, "rule creation failed"):
+                    run_offline([app, "--version"], root, root / "trace", bundle,
+                                "x86_64-pc-windows-msvc")
+            self.assertEqual(run.call_count, 2)
+            self.assertIn("Remove-NetFirewallRule -Name", run.call_args_list[1].args[0][-1])
+
+    def test_windows_firewall_cleanup_runs_when_payload_times_out(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = root / "bundle"
+            app = bundle / (CFG["name"] + ".exe")
+            pandoc = bundle / TARGETS["x86_64-pc-windows-msvc"]["executable"]
+            tesseract = private_ocr_executable(app, "x86_64-pc-windows-msvc")
+            for path in (app, pandoc, tesseract):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"test")
+            timeout = TimeoutExpired([str(app)], 1)
+            with patch("offline_edition.subprocess.run", side_effect=[CompletedProcess([], 0, "", ""), timeout, CompletedProcess([], 0, "", "")]) as run:
+                with self.assertRaises(TimeoutExpired):
+                    run_offline([app, "--version"], root, root / "trace", bundle,
+                                "x86_64-pc-windows-msvc")
+            self.assertEqual(run.call_count, 3)
+            self.assertIn("Remove-NetFirewallRule -Name", run.call_args_list[2].args[0][-1])
 
     def test_private_pandoc_files_merge_under_existing_engines_directory(self):
         with tempfile.TemporaryDirectory() as temporary:
