@@ -51,26 +51,7 @@ jobs:
           INPUT_TARGET: ${{ inputs.target || 'all' }}
         run: |
           set -euo pipefail
-          matrix="$(python3 - <<'PY'
-          import json
-          import os
-
-          targets = {
-              "x86_64-unknown-linux-gnu": {"name": "Linux x64", "runner": "ubuntu-24.04", "runner_arch": "X64", "artifact": "linux-x64"},
-              "aarch64-unknown-linux-gnu": {"name": "Linux ARM64", "runner": "ubuntu-24.04-arm", "runner_arch": "ARM64", "artifact": "linux-arm64"},
-              "aarch64-apple-darwin": {"name": "macOS Apple Silicon", "runner": "macos-15", "runner_arch": "ARM64", "artifact": "macos-arm64", "vcpkg_triplet": "arm64-osx"},
-              "x86_64-pc-windows-msvc": {"name": "Windows x64", "runner": "windows-2025", "runner_arch": "X64", "artifact": "windows-x64", "vcpkg_triplet": "x64-windows-static"},
-          }
-          selected = os.environ["INPUT_TARGET"]
-          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" and selected != "all":
-              if selected not in targets:
-                  raise SystemExit(f"Unsupported focused target: {selected}")
-              selected_targets = [selected]
-          else:
-              selected_targets = list(targets)
-          print(json.dumps({"include": [{"target": target, **targets[target]} for target in selected_targets]}, separators=(",", ":")))
-          PY
-          )"
+          matrix="$(python3 packaging/offline_matrix.py "$GITHUB_EVENT_NAME" "$INPUT_TARGET")"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   native-edition:

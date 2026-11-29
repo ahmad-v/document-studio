@@ -6,6 +6,7 @@ from subprocess import CompletedProcess, TimeoutExpired
 from unittest.mock import patch
 
 from offline_edition import build, copy_pack_files, run_offline, verify_pandoc_in_bundle
+from offline_matrix import matrix_for_event
 from pandoc_engine import TARGETS, descriptor, digest, provenance
 from package import CFG
 from portable import private_ocr_executable
@@ -41,7 +42,25 @@ class OfflineEditionTests(unittest.TestCase):
         workflow = (Path(__file__).parents[1] / ".github/workflows/offline-edition.yml").read_text(encoding="utf-8")
         self.assertIn("matrix: ${{ steps.select.outputs.matrix }}", workflow)
         self.assertIn("${{ fromJSON(needs.plan.outputs.matrix) }}", workflow)
+        self.assertIn("packaging/offline_matrix.py", workflow)
         self.assertNotIn("inputs.target == matrix.target", workflow)
+
+    def test_focused_dispatch_matrix_contains_only_the_requested_native_target(self):
+        matrix = matrix_for_event("workflow_dispatch", "aarch64-apple-darwin")
+        self.assertEqual([entry["target"] for entry in matrix["include"]], ["aarch64-apple-darwin"])
+        self.assertEqual(matrix["include"][0]["runner"], "macos-15")
+
+    def test_dispatch_all_and_labeled_pull_request_include_supported_targets(self):
+        supported = [
+            "x86_64-unknown-linux-gnu",
+            "aarch64-unknown-linux-gnu",
+            "aarch64-apple-darwin",
+            "x86_64-pc-windows-msvc",
+        ]
+        self.assertEqual([entry["target"] for entry in matrix_for_event("workflow_dispatch", "all")["include"]], supported)
+        self.assertEqual([entry["target"] for entry in matrix_for_event("pull_request", "all")["include"]], supported)
+        with self.assertRaisesRegex(ValueError, "Unsupported focused target"):
+            matrix_for_event("workflow_dispatch", "aarch64-pc-windows-msvc")
 
     def test_windows_offline_firewall_rules_are_per_executable_and_removed(self):
         source = (Path(__file__).parents[1] / "packaging/offline_edition.py").read_text(encoding="utf-8")
@@ -109,6 +128,20 @@ class OfflineEditionTests(unittest.TestCase):
                                 "x86_64-pc-windows-msvc")
             self.assertEqual(run.call_count, 3)
             self.assertIn("Remove-NetFirewallRule -Name", run.call_args_list[2].args[0][-1])
+
+    def test_macos_offline_profile_allows_private_engine_child_but_denies_network(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            success = CompletedProcess([], 0, "", "")
+            with patch("offline_edition.shutil.which", return_value="/usr/bin/sandbox-exec"), \
+                    patch("offline_edition.subprocess.run", return_value=success) as run:
+                result = run_offline([root / "document-studio", "--help"], root,
+                                     root / "trace", root / "bundle", "aarch64-apple-darwin")
+            self.assertEqual(result.returncode, 0)
+            invocation = run.call_args.args[0]
+            profile = invocation[2]
+            self.assertIn("(allow process-exec)", profile)
+            self.assertIn("(deny network*)", profile)
 
     def test_private_pandoc_files_merge_under_existing_engines_directory(self):
         with tempfile.TemporaryDirectory() as temporary:

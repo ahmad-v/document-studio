@@ -82,7 +82,7 @@ def run_offline(command, root: Path, trace: Path, bundle: Path, target: str, tim
         if not sandbox:
             raise RuntimeError("sandbox-exec is required for the macOS network-denied smoke")
         result = subprocess.run(
-            [sandbox, "-p", "(version 1)(allow default)(deny network*)", *map(str, command)],
+            [sandbox, "-p", "(version 1)(allow default)(allow process-exec)(deny network*)", *map(str, command)],
             cwd=root, env={"PATH": os.defpath, "LC_ALL": "C"}, capture_output=True,
             text=True, encoding="utf-8", timeout=timeout, check=False,
         )
