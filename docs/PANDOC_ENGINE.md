@@ -10,7 +10,7 @@ Pandoc 3.14 upstream release assets are pinned by exact size and SHA-256 in `pac
 |---|---|---|---|
 | Linux x64 | `pandoc-3.14-linux-amd64.tar.gz` | Asset pinned | Combined OCR/Pandoc offline edition passed on native Linux x64 in run 46293270038 |
 | Linux ARM64 | `pandoc-3.14-linux-arm64.tar.gz` | Asset pinned | Combined OCR/Pandoc offline edition passed on native Linux ARM64 in run 46293270038 |
-| macOS Apple Silicon | `pandoc-3.14-arm64-macOS.zip` | Asset pinned | Combined OCR/Pandoc offline edition rerun pending in run 46298290252 |
+| macOS Apple Silicon | `pandoc-3.14-arm64-macOS.zip` | Asset pinned | Combined OCR/Pandoc edition on Apple Silicon failed in run 46298290252 at the Tesseract launch; process-fork permission has been corrected and a focused retry is pending |
 | Windows x64 | `pandoc-3.14-windows-x86_64.zip` | Asset pinned | Combined OCR/Pandoc offline edition passed in run 46297045233 (application source head 7ce9810d6007b448838e4b266a29b301bc1cc91a) |
 | Windows ARM64 | No upstream 3.14 release asset | Not bundled or advertised as a verified pack | Requires a reviewed reproducible native build or compatible upstream asset |
 

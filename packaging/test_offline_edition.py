@@ -162,9 +162,11 @@ class OfflineEditionTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0)
             invocation = run.call_args.args[0]
             profile = invocation[2]
+            self.assertIn("(allow process-fork)", profile)
             self.assertIn("(allow process-exec)", profile)
             self.assertIn("(deny network*)", profile)
             portable = (Path(__file__).parents[1] / "packaging/portable.py").read_text(encoding="utf-8")
+            self.assertIn("(allow process-fork)", portable)
             self.assertIn("(allow process-exec)", portable)
             self.assertIn("(deny network*)", portable)
 

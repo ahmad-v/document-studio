@@ -189,7 +189,7 @@ def smoke_ocr(command, directory, target):
             arguments = [
                 sandbox_exec,
                 "-p",
-                "(version 1)(allow default)(allow process-exec)(deny network*)",
+                "(version 1)(allow default)(allow process-fork)(allow process-exec)(deny network*)",
                 *arguments,
             ]
 
