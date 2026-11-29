@@ -1,0 +1,40 @@
+{
+  "workflow_run": 46265393707,
+  "workflow_url": "https://github.com/ahmad-v/data-studio/actions/runs/46265393707",
+  "job_id": 141354116416,
+  "job_url": "https://github.com/ahmad-v/data-studio/actions/runs/46265393707/job/141354116416",
+  "tested_commit": "717aa8e076acfe7b9b35ef781612169d3e950c7a",
+  "lifecycle": {
+    "schema_version": 1,
+    "studio": "data-studio",
+    "target": "x86_64-unknown-linux-gnu",
+    "runner_arch": "X64",
+    "result": "passed for extracted AppImage lifecycle smoke",
+    "execution_mode": "APPIMAGE_EXTRACT_AND_RUN=1; FUSE mount execution not tested",
+    "appdir": {
+      "executable_architecture": "passed",
+      "app_run_link": "passed",
+      "desktop_metadata": "passed",
+      "svg_icon": "present",
+      "runtime_license_and_notice": "passed"
+    },
+    "package_sha256": "39fecb24a63ae93076e8954c21fea20abff7ef5f4d20a86d7cb6a11f170c44a1",
+    "compressed_bytes": 10922488,
+    "appdir_bytes": 91511960,
+    "representative_cli_operation": "counts",
+    "gui_launch": "passed (process remained alive for 8 seconds under Xvfb; visible window not inspected)",
+    "network_trace": "passed (no IPv4/IPv6 network socket/connect/send/receive calls in help or operation paths)",
+    "same_payload_replacement": "passed; versioned upgrade not tested",
+    "uninstall": "passed (AppImage file removed)",
+    "user_data_preservation": "passed (external data sentinel preserved)",
+    "private_engines_and_model_assets": "not included in baseline AppImage",
+    "native_dependencies": "launched on the matching hosted Ubuntu runner; AppDir does not yet bundle all system shared libraries and cross-distribution closure is unverified",
+    "desktop_integration": "AppDir desktop metadata present; system menu installation not tested",
+    "limitations": [
+      "extraction-based execution; FUSE mount path not tested",
+      "hosted Ubuntu only; clean-host/cross-distribution runtime dependencies unverified",
+      "settings persistence and physical desktop behavior not tested",
+      "unsigned internal development package; no release identity approval"
+    ]
+  }
+}

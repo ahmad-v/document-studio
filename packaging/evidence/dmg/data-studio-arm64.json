@@ -1,0 +1,58 @@
+{
+  "workflow_run": 46265999578,
+  "workflow_url": "https://github.com/ahmad-v/data-studio/actions/runs/46265999578",
+  "job_id": 141355996439,
+  "job_url": "https://github.com/ahmad-v/data-studio/actions/runs/46265999578/job/141355996439",
+  "tested_commit": "415fa61a19c356424a755d0ab7cd6e8b34a59dab",
+  "lifecycle": {
+    "schema_version": 1,
+    "package": "unsigned-development-dmg",
+    "target": "aarch64-apple-darwin",
+    "image": "data-studio-0.1.0~alpha1-aarch64-apple-darwin.dmg",
+    "image_sha256": "7efc51383fd58619a1a44be671887a6b67332c801ed2fcf57316749a93425fcc",
+    "compressed_bytes": 8664853,
+    "application_bundle_bytes": 20505997,
+    "mount": "passed",
+    "disk_image_integrity": "passed (hdiutil verify)",
+    "bundle_validation": {
+      "info_plist": "/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/T/studio-dmg-lifecycle-pyki6j7o/Applications/Data Studio.app/Contents/Info.plist",
+      "bundle_identifier": "org.localwright.DataStudio",
+      "architectures": [
+        "arm64"
+      ],
+      "notices": true,
+      "ad_hoc_signature_valid": true,
+      "linked_libraries": [
+        "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit",
+        "/usr/lib/libSystem.B.dylib",
+        "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices",
+        "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics",
+        "/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo",
+        "/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon",
+        "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
+        "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
+        "/usr/lib/libobjc.A.dylib",
+        "/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore",
+        "/usr/lib/libiconv.2.dylib",
+        "/System/Library/Frameworks/ColorSync.framework/Versions/A/ColorSync",
+        "/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices"
+      ]
+    },
+    "installation": "copied from mounted image to isolated Applications directory",
+    "native_cli_help": "passed",
+    "representative_operation": "counts",
+    "source_preservation": "passed",
+    "gui_process_launch": "passed (process remained alive for 8 seconds; visible-window/accessibility state not inspected)",
+    "same_payload_replacement": "passed; not an installer upgrade",
+    "uninstall": "passed (isolated application bundle removed)",
+    "user_data_preservation": "passed for independent sentinel; application settings persistence not exercised",
+    "offline_operation": "not verified; no network-denial mechanism was applied",
+    "private_engines_and_models": "not included in baseline package",
+    "signing": "ad hoc signature verified; Developer ID signing and notarization not performed",
+    "icon": "not present in current package configuration",
+    "limitations": [
+      "Hosted runner verification only; not a physical user device.",
+      "No Developer ID signing, notarization, Gatekeeper acceptance, settings persistence, or network isolation test."
+    ]
+  }
+}
