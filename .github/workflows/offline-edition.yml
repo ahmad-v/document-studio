@@ -89,7 +89,7 @@ jobs:
       - name: Build OCR-enabled native application
         env:
           CARGO_PROFILE_RELEASE_STRIP: symbols
-        run: cargo build --locked --release --features ocr --bin document-studio -j 2
+        run: cargo build --locked --release --features ocr --bin document-studio --target "$BUILD_TARGET" -j 2
 
       - name: Assemble, extract and verify complete offline development edition
         run: |
