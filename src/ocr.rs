@@ -87,6 +87,73 @@ fn component(root: &Path, name: &str, pinned: Option<&str>, limit: u64) -> Resul
     Ok(path)
 }
 
+fn tesseract_paths(model: &Path) -> Result<(String, String)> {
+    let tessdata_dir = model
+        .parent()
+        .ok_or_else(|| Error::engine("OCR model has no tessdata directory"))?;
+    let prefix = tessdata_dir
+        .parent()
+        .ok_or_else(|| Error::engine("OCR tessdata directory has no engine root"))?;
+    Ok((tesseract_path(tessdata_dir)?, tesseract_path(prefix)?))
+}
+
+fn tesseract_path(path: &Path) -> Result<String> {
+    let value = path
+        .to_str()
+        .ok_or_else(|| Error::input("OCR data path is not valid UTF-8"))?;
+    #[cfg(windows)]
+    {
+        Ok(normalize_windows_verbatim_path(value))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(value.to_owned())
+    }
+}
+
+fn normalize_windows_verbatim_path(value: &str) -> String {
+    if let Some(unc_path) = value.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc_path}")
+    } else if let Some(drive_path) = value.strip_prefix(r"\\?\") {
+        if drive_path.as_bytes().get(1) == Some(&b':') {
+            drive_path.to_owned()
+        } else {
+            value.to_owned()
+        }
+    } else {
+        value.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tessdata_path_tests {
+    use super::*;
+
+    #[test]
+    fn tesseract_prefix_is_parent_and_data_argument_is_tessdata_directory() {
+        let model = Path::new("bundle/engines/tesseract/tessdata/eng.traineddata");
+        let (tessdata_dir, prefix) = tesseract_paths(model).unwrap();
+        assert_eq!(tessdata_dir, "bundle/engines/tesseract/tessdata");
+        assert_eq!(prefix, "bundle/engines/tesseract");
+    }
+
+    #[test]
+    fn windows_verbatim_paths_are_normalized_for_tesseract_file_io() {
+        assert_eq!(
+            normalize_windows_verbatim_path(r"\\?\C:\bundle\engines\tesseract"),
+            r"C:\bundle\engines\tesseract"
+        );
+        assert_eq!(
+            normalize_windows_verbatim_path(r"\\?\UNC\server\share\bundle"),
+            r"\\server\share\bundle"
+        );
+        assert_eq!(
+            normalize_windows_verbatim_path(r"C:\bundle\engines\tesseract"),
+            r"C:\bundle\engines\tesseract"
+        );
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn private_libraries(root: &Path, job: &Job) -> Result<Option<std::ffi::OsString>> {
     let directory = root.join("lib");
@@ -390,10 +457,7 @@ fn run_with_engine_runtime(request: RuntimeRequest<'_>, job: &Job) -> Result<Vec
     let image_arg = image
         .to_str()
         .ok_or_else(|| Error::input("OCR temporary image path is not valid UTF-8"))?;
-    let tessdata = model
-        .parent()
-        .and_then(Path::to_str)
-        .ok_or_else(|| Error::input("OCR model path is not valid UTF-8"))?;
+    let (tessdata_dir, tessdata_prefix) = tesseract_paths(&model)?;
     let cache_path = cache_dir
         .to_str()
         .ok_or_else(|| Error::input("OCR temporary directory is not valid UTF-8"))?;
@@ -401,7 +465,7 @@ fn run_with_engine_runtime(request: RuntimeRequest<'_>, job: &Job) -> Result<Vec
         image_arg.to_owned(),
         "stdout".into(),
         "--tessdata-dir".into(),
-        tessdata.to_owned(),
+        tessdata_dir,
         "-l".into(),
         "eng".into(),
         "--psm".into(),
@@ -418,10 +482,10 @@ fn run_with_engine_runtime(request: RuntimeRequest<'_>, job: &Job) -> Result<Vec
             environment: [
                 ("XDG_CACHE_HOME".into(), cache_path.to_owned()),
                 ("OMP_THREAD_LIMIT".into(), "1".into()),
-                // Tesseract on Windows resolves traineddata through this variable even
-                // when --tessdata-dir is supplied. Keep it anchored to the verified,
-                // app-relative model path; never consult the user's PATH or install.
-                ("TESSDATA_PREFIX".into(), tessdata.to_owned()),
+                // Tesseract defines TESSDATA_PREFIX as the parent containing tessdata;
+                // --tessdata-dir above names the tessdata directory itself.
+                // Strip Windows' verbatim-path prefix for Tesseract's native file I/O.
+                ("TESSDATA_PREFIX".into(), tessdata_prefix),
             ]
             .into_iter()
             .collect(),
@@ -474,6 +538,7 @@ fn run_direct(
     #[cfg(target_os = "linux")] libraries: Option<std::ffi::OsString>,
     job: &Job,
 ) -> Result<Vec<u8>> {
+    let (tessdata_dir, tessdata_prefix) = tesseract_paths(model)?;
     let mut command = Command::new(executable);
     command
         .current_dir(image.parent().expect("OCR image is staged in a directory"))
@@ -486,18 +551,13 @@ fn run_direct(
         .env("TEMP", image.parent().expect("image parent exists"))
         .env("TMP", image.parent().expect("image parent exists"))
         .env("OMP_THREAD_LIMIT", "1")
-        // Also set this in the narrow direct-runner compatibility path. The pack
-        // directory is derived from the verified model, not executable search paths.
-        .env(
-            "TESSDATA_PREFIX",
-            model.parent().expect("fixed tessdata path has a parent"),
-        )
+        .env("TESSDATA_PREFIX", tessdata_prefix)
         .args([
             image.as_os_str(),
             "stdout".as_ref(),
             "--tessdata-dir".as_ref(),
         ])
-        .arg(model.parent().expect("fixed tessdata path has a parent"))
+        .arg(tessdata_dir)
         .args(["-l", "eng", "--psm", "6", "--dpi", "300"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -628,7 +688,7 @@ mod tests {
     fn private_pack_uses_localwright_runtime_with_bounded_output() {
         let directory = tempfile::tempdir().unwrap();
         let executable = directory.path().join("tesseract");
-        let script = b"#!/bin/sh\nprintf '%s' \"$TESSDATA_PREFIX\"\n";
+        let script = b"#!/bin/sh\nprintf '%s|%s' \"$TESSDATA_PREFIX\" \"$4\"\n";
         std::fs::write(&executable, script).unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -654,7 +714,12 @@ mod tests {
             &Job::new(),
         )
         .unwrap();
-        assert_eq!(output, tessdata.to_string_lossy().as_bytes());
+        let expected = format!(
+            "{}|{}",
+            tessdata.parent().unwrap().display(),
+            tessdata.display()
+        );
+        assert_eq!(output, expected.as_bytes());
     }
 
     #[cfg(unix)]

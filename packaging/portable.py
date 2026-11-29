@@ -107,7 +107,35 @@ def stage_ocr(source, bundle, target):
 def private_ocr_executable(application, target):
     """Return the app-relative engine path, independent of tracing wrappers."""
     executable = "tesseract.exe" if "windows" in target else "tesseract"
-    return Path(application).resolve().parent / "engines" / "tesseract" / executable
+    return Path(application).parent / "engines" / "tesseract" / executable
+
+
+def verify_extracted_ocr_pack(application, target):
+    """Verify the model at the exact path the extracted application will use."""
+    engine = private_ocr_executable(application, target)
+    root = engine.parent
+    tessdata = root / "tessdata"
+    model = tessdata / "eng.traineddata"
+    provenance_path = root / "model-provenance.json"
+    for path in (engine, root, tessdata, model, provenance_path):
+        if path.is_symlink():
+            raise SystemExit(f"Extracted OCR payload contains a symlink: {path}")
+    if not engine.is_file() or not model.is_file() or not provenance_path.is_file():
+        raise SystemExit(
+            "Extracted OCR payload is incomplete: expected "
+            f"engine={engine}, traineddata={model}"
+        )
+    provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+    if provenance.get("schema_version") != 1:
+        raise SystemExit("Unsupported extracted OCR model provenance schema")
+    expected = provenance.get("model", {}).get("sha256")
+    if not isinstance(expected, str) or len(expected) != 64:
+        raise SystemExit("Extracted OCR model provenance has no SHA-256")
+    with model.open("rb") as source:
+        actual = hashlib.file_digest(source, "sha256").hexdigest()
+    if actual != expected:
+        raise SystemExit(f"Extracted OCR model SHA-256 mismatch: {model}")
+    return model, actual
 
 
 def required_network_tracer():
@@ -346,6 +374,8 @@ def main():
         if has_ocr != bool(args.ocr_pack):
             raise SystemExit("OCR-enabled binary and private OCR pack must be supplied together")
         if args.ocr_pack:
+            model_path, model_digest = verify_extracted_ocr_pack(command, args.target)
+            print(f"Verified extracted OCR traineddata: {model_path} (SHA-256 {model_digest})")
             smoke_ocr(command, extracted, args.target)
 
         with archive.open("rb") as source:

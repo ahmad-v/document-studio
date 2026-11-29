@@ -11,6 +11,7 @@ from portable import (
     private_ocr_executable,
     required_network_tracer,
     stage_ocr,
+    verify_extracted_ocr_pack,
 )
 
 
@@ -82,6 +83,26 @@ class PortableOcrStagingTests(unittest.TestCase):
                 private_ocr_executable(application, "x86_64-pc-windows-msvc"),
                 executable,
             )
+
+    def test_extracted_ocr_pack_checks_the_exact_app_relative_model_path(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "extracted" / "document-studio"
+            pack = self.create_pack(Path(temporary), "x86_64-pc-windows-msvc")
+            with patch("portable.check_binary"):
+                stage_ocr(pack, root, "x86_64-pc-windows-msvc")
+            application = root / "document-studio.exe"
+            model, digest = verify_extracted_ocr_pack(
+                application, "x86_64-pc-windows-msvc"
+            )
+            self.assertEqual(
+                model,
+                root / "engines/tesseract/tessdata/eng.traineddata",
+            )
+            self.assertEqual(digest, hashlib.sha256(b"model fixture").hexdigest())
+
+            model.write_bytes(b"tampered extracted model")
+            with self.assertRaisesRegex(SystemExit, "SHA-256 mismatch"):
+                verify_extracted_ocr_pack(application, "x86_64-pc-windows-msvc")
 
     def test_network_tracer_is_used_only_when_required_by_target(self):
         with patch.dict("os.environ", {"DOCUMENT_OCR_REQUIRE_NETWORK_TRACE": "0"}), patch(
