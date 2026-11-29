@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "evidence_scope": "unsigned application-relative development packs; extracted offline smoke only",
+  "engines": {
+    "tesseract": {
+      "version": "5.5.0",
+      "model": "English tessdata_fast",
+      "targets": {
+        "x86_64-unknown-linux-gnu": {
+          "status": "extracted_offline_smoke_passed",
+          "bundle": "combined_offline_edition",
+          "workflow_run": 46293270038,
+          "job": 141441519830,
+          "checks": [
+            "app-relative engine and model hashes",
+            "English PNG reference OCR",
+            "selected-page searchable PDF OCR",
+            "offline network trace",
+            "source and existing-output preservation"
+          ]
+        },
+        "aarch64-unknown-linux-gnu": {
+          "status": "extracted_offline_smoke_passed",
+          "bundle": "combined_offline_edition",
+          "workflow_run": 46293270038,
+          "job": 141441519806,
+          "checks": [
+            "app-relative engine and model hashes",
+            "English PNG reference OCR",
+            "selected-page searchable PDF OCR",
+            "offline network trace",
+            "source and existing-output preservation"
+          ]
+        },
+        "aarch64-apple-darwin": {
+          "status": "extracted_offline_smoke_passed",
+          "bundle": "combined_offline_edition",
+          "workflow_run": 46302629528,
+          "job": 141470833596,
+          "checks": [
+            "app-relative engine and model hashes",
+            "English PNG reference OCR",
+            "selected-page searchable PDF OCR",
+            "network-denying macOS sandbox",
+            "source and existing-output preservation"
+          ]
+        },
+        "x86_64-pc-windows-msvc": {
+          "status": "extracted_offline_smoke_passed",
+          "bundle": "combined_offline_edition",
+          "workflow_run": 46297045233,
+          "job": 141453385272,
+          "checks": [
+            "app-relative engine and model hashes",
+            "English PNG reference OCR",
+            "selected-page searchable PDF OCR",
+            "Windows Firewall outbound rules",
+            "source and existing-output preservation"
+          ]
+        },
+        "aarch64-pc-windows-msvc": {
+          "status": "extracted_offline_smoke_passed",
+          "bundle": "standalone_ocr_preview",
+          "workflow_run": 46309087669,
+          "job": 141491130953,
+          "source_revision": "713998bf04663f8778221459ee70981e3003b941",
+          "source_note": "This branch differed from main at 3f83237 only in documentation and a Pandoc packager test; OCR source and smoke workflow were unchanged.",
+          "checks": [
+            "native ARM64 runner assertion",
+            "Tesseract and English model pack hash verification",
+            "extracted app-relative engine discovery",
+            "English PNG reference OCR",
+            "selected-page searchable PDF OCR",
+            "Windows Firewall outbound rules",
+            "source and existing-output preservation"
+          ]
+        }
+      },
+      "limitations": [
+        "Only the English tessdata_fast model is bundled.",
+        "These are unsigned development packs, not installer lifecycle or release verification.",
+        "OCR output requires human review; no broad language or accuracy claim is made."
+      ]
+    },
+    "pandoc": {
+      "version": "3.14",
+      "targets": {
+        "x86_64-unknown-linux-gnu": {
+          "status": "extracted_offline_smoke_passed",
+          "bundle": "combined_offline_edition",
+          "workflow_run": 46293270038,
+          "job": 141441519830,
+          "checks": [
+            "pinned engine and corresponding source verification",
+            "Markdown to HTML structural conversion with Unicode and metadata",
+            "network denied or traced",
+            "source and existing-output preservation"
+          ]
+        },
+        "aarch64-unknown-linux-gnu": {
+          "status": "extracted_offline_smoke_passed",
+          "bundle": "combined_offline_edition",
+          "workflow_run": 46293270038,
+          "job": 141441519806,
+          "checks": [
+            "pinned engine and corresponding source verification",
+            "Markdown to HTML structural conversion with Unicode and metadata",
+            "network denied or traced",
+            "source and existing-output preservation"
+          ]
+        },
+        "aarch64-apple-darwin": {
+          "status": "extracted_offline_smoke_passed",
+          "bundle": "combined_offline_edition",
+          "workflow_run": 46302629528,
+          "job": 141470833596,
+          "checks": [
+            "pinned engine and corresponding source verification",
+            "Markdown to HTML structural conversion with Unicode and metadata",
+            "network-denying macOS sandbox",
+            "source and existing-output preservation"
+          ]
+        },
+        "x86_64-pc-windows-msvc": {
+          "status": "extracted_offline_smoke_passed",
+          "bundle": "combined_offline_edition",
+          "workflow_run": 46297045233,
+          "job": 141453385272,
+          "checks": [
+            "pinned engine and corresponding source verification",
+            "Markdown to HTML structural conversion with Unicode and metadata",
+            "Windows Firewall outbound rules",
+            "source and existing-output preservation"
+          ]
+        },
+        "aarch64-pc-windows-msvc": {
+          "status": "unsupported",
+          "reason": "Pandoc 3.14 has no reviewed native Windows ARM64 upstream release asset or verified native build. The x64 executable is not relabeled or emulated."
+        }
+      },
+      "limitations": [
+        "Pandoc is used for structural conversion; the verified route does not render PDF or promise Office layout fidelity.",
+        "The upstream engine is distributed separately from Document Studio and requires its own applicable license, source and notice review.",
+        "These are unsigned development packs, not installer lifecycle or release verification."
+      ]
+    }
+  },
+  "installation_lifecycle": "not_verified_by_engine_pack_smokes"
+}
