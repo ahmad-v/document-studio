@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import io
+import json
 import tarfile
 import tempfile
 import unittest
@@ -51,7 +52,14 @@ class PandocPackTests(unittest.TestCase):
         executable = pack / "engines/pandoc/bin/pandoc"
         self.assertEqual(executable.read_bytes(), self.binary)
         self.assertTrue(executable.stat().st_mode & 0o111)
-        self.assertIn("GPL-2.0-or-later", (pack / "engines/manifest.json").read_text())
+        manifest = json.loads((pack / "engines/manifest.json").read_text())
+        self.assertIn("GPL-2.0-or-later", json.dumps(manifest))
+        self.assertNotIn("provenance", manifest)
+        provenance = json.loads(
+            (pack / "engines/pandoc-provenance.json").read_text()
+        )
+        self.assertEqual(provenance["target"], PACKER.DEFAULT_TARGET)
+        self.assertEqual(provenance["source_sha256"], PACKER.digest(self.source_archive))
         self.assertEqual(
             (pack / "third-party/Pandoc" / PACKER.SOURCE_ASSET).read_bytes(),
             self.source_bytes,
@@ -90,8 +98,12 @@ class PandocPackTests(unittest.TestCase):
         )
         executable = pack / spec["executable"]
         self.assertEqual(executable.read_bytes(), self.binary)
-        manifest = (pack / "engines/manifest.json").read_text()
-        self.assertIn("engines/pandoc/bin/pandoc.exe", manifest)
+        manifest = json.loads((pack / "engines/manifest.json").read_text())
+        self.assertEqual(manifest["engines"][0]["executable"], spec["executable"])
+        provenance = json.loads(
+            (pack / "engines/pandoc-provenance.json").read_text()
+        )
+        self.assertEqual(provenance["target"], target)
         PACKER.verify_pack(pack, PACKER.digest(executable), PACKER.digest(self.source_archive), target)
 
     def test_resource_limit_accepts_the_pinned_windows_executable_size(self):

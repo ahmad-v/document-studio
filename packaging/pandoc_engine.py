@@ -80,19 +80,23 @@ def verified_notice_bytes(path, expected_sha256):
     return normalized
 
 
-def descriptor(binary_sha256, target=DEFAULT_TARGET, source_sha256=SOURCE_SHA256):
+def provenance(target=DEFAULT_TARGET, source_sha256=SOURCE_SHA256):
     spec = TARGETS[target]
-    executable = spec["executable"]
     return {
         "schema_version": 1,
-        "provenance": {
-            "upstream_release": f"https://github.com/jgm/pandoc/releases/tag/{VERSION}",
-            "asset": spec["asset"],
-            "asset_sha256": spec["sha256"],
-            "source_archive": f"https://hackage.haskell.org/package/pandoc-{VERSION}/{SOURCE_ASSET}",
-            "source_sha256": source_sha256,
-            "target": target,
-        },
+        "upstream_release": f"https://github.com/jgm/pandoc/releases/tag/{VERSION}",
+        "asset": spec["asset"],
+        "asset_sha256": spec["sha256"],
+        "source_archive": f"https://hackage.haskell.org/package/pandoc-{VERSION}/{SOURCE_ASSET}",
+        "source_sha256": source_sha256,
+        "target": target,
+    }
+
+
+def descriptor(binary_sha256, target=DEFAULT_TARGET):
+    executable = TARGETS[target]["executable"]
+    return {
+        "schema_version": 1,
         "engines": [
             {
                 "id": "document-pandoc",
@@ -192,6 +196,7 @@ def verify_pack(pack, engine_sha256=None, source_sha256=SOURCE_SHA256, target=DE
     }
     expected_entries = {
         "engines/manifest.json",
+        "engines/pandoc-provenance.json",
         TARGETS[target]["executable"],
         "third-party/Pandoc/COPYING.md",
         "third-party/Pandoc/COPYRIGHT",
@@ -207,8 +212,13 @@ def verify_pack(pack, engine_sha256=None, source_sha256=SOURCE_SHA256, target=DE
     if manifest_path.is_symlink() or not manifest_path.is_file():
         raise ValueError("Pandoc engine manifest must be a regular file")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if manifest != descriptor(actual_hash, target, source_sha256):
+    if manifest != descriptor(actual_hash, target):
         raise ValueError("Pandoc engine descriptor is invalid")
+    provenance_path = engines / "pandoc-provenance.json"
+    if provenance_path.is_symlink() or not provenance_path.is_file():
+        raise ValueError("Pandoc provenance record must be a regular file")
+    if json.loads(provenance_path.read_text(encoding="utf-8")) != provenance(target, source_sha256):
+        raise ValueError("Pandoc provenance record is invalid")
     for name, expected in (("COPYING.md", COPYING_SHA256), ("COPYRIGHT", COPYRIGHT_SHA256)):
         notice = pack / "third-party" / "Pandoc" / name
         if notice.is_symlink() or not notice.is_file() or digest(notice) != expected:
@@ -236,7 +246,10 @@ def create_pack(
         extract_binary(archive, executable, target)
         executable_hash = digest(executable)
         (destination / "engines" / "manifest.json").write_text(
-            json.dumps(descriptor(executable_hash, target, source_sha256), indent=2) + "\n", encoding="utf-8"
+            json.dumps(descriptor(executable_hash, target), indent=2) + "\n", encoding="utf-8"
+        )
+        (destination / "engines" / "pandoc-provenance.json").write_text(
+            json.dumps(provenance(target, source_sha256), indent=2) + "\n", encoding="utf-8"
         )
         notice_dir = destination / "third-party" / "Pandoc"
         notice_dir.mkdir(parents=True)
