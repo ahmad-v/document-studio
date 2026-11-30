@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Build and install a hash-checked engine-only overlay for a native app directory.
+"""Build and install a hash-checked OCR-only or combined engine overlay.
 
 This is a development expansion-pack installer, not a privileged OS installer.
-It never replaces an existing engine tree or notices and requires an existing
-native Document Studio executable in the target application directory.
+It never replaces an existing engine tree or bundled Pandoc notices and requires
+an existing native Document Studio executable in the target application directory.
 """
 from __future__ import annotations
 
@@ -37,21 +37,28 @@ def _safe_files(source: Path):
             yield path
 
 
-def create_overlay(bundle: Path, destination: Path, target: str) -> Path:
-    """Create a deterministic engine-only ZIP from a verified full bundle."""
+def create_overlay(bundle: Path, destination: Path, target: str, *, include_pandoc: bool = True) -> Path:
+    """Create a deterministic OCR-only or combined engine ZIP from a verified bundle."""
     if destination.exists():
         raise ValueError("Overlay destination must not already exist")
     app_name = CFG["name"] + (".exe" if "windows" in target else "")
     if not (bundle / app_name).is_file():
         raise ValueError("Overlay source must contain the matching native application")
-    if (bundle / "engines").is_symlink() or not (bundle / "engines").is_dir() or not (bundle / "engines/manifest.json").is_file():
-        raise ValueError("Overlay source is missing the private engine manifest")
+    engine_root = bundle / "engines"
+    if engine_root.is_symlink() or not engine_root.is_dir():
+        raise ValueError("Overlay source is missing the private engine directory")
+    if include_pandoc and not (engine_root / "manifest.json").is_file():
+        raise ValueError("Combined overlay source is missing the Pandoc engine manifest")
+    if not include_pandoc and not (engine_root / "tesseract/model-provenance.json").is_file():
+        raise ValueError("OCR-only overlay source is missing its Tesseract provenance")
     pandoc_notice = bundle / "third-party/Pandoc"
-    if pandoc_notice.is_symlink() or not pandoc_notice.is_dir():
+    if include_pandoc and (pandoc_notice.is_symlink() or not pandoc_notice.is_dir()):
         raise ValueError("Overlay source is missing Pandoc redistribution notices/source")
 
     files: dict[str, dict[str, object]] = {}
-    selected = [bundle / "engines", pandoc_notice]
+    selected = [engine_root, pandoc_notice] if include_pandoc else [engine_root / "tesseract"]
+    if not include_pandoc and (selected[0].is_symlink() or not selected[0].is_dir()):
+        raise ValueError("OCR-only overlay source is missing its regular Tesseract directory")
     for root in selected:
         for path in _safe_files(root):
             relative = path.relative_to(bundle).as_posix()
@@ -62,12 +69,13 @@ def create_overlay(bundle: Path, destination: Path, target: str) -> Path:
         "schema_version": SCHEMA_VERSION,
         "application": CFG["name"],
         "target": target,
+        "components": ["tesseract", "pandoc"] if include_pandoc else ["tesseract"],
         "install_root": "application executable directory",
         "files": files,
         "limitations": [
             "Unsigned internal expansion pack; not a system installer.",
             "Install only into the matching native application directory.",
-            "English-only experimental OCR; Pandoc conversion is structural.",
+        "English-only experimental OCR; Pandoc conversion is structural." if include_pandoc else "English-only experimental OCR.",
         ],
     }
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -134,8 +142,6 @@ def install_overlay(archive_path: Path, app_dir: Path, target: str) -> dict[str,
     if (app_dir / "engines").exists() or (app_dir / "engines").is_symlink():
         raise ValueError("Refusing to overwrite an existing private engine directory")
     pandoc_destination = app_dir / "third-party/Pandoc"
-    if pandoc_destination.exists() or pandoc_destination.is_symlink():
-        raise ValueError("Refusing to overwrite existing Pandoc notices or source")
     third_party = app_dir / "third-party"
     if third_party.is_symlink() or not third_party.is_dir():
         raise ValueError("Target application must already have a regular third-party notices directory")
@@ -165,6 +171,11 @@ def install_overlay(archive_path: Path, app_dir: Path, target: str) -> dict[str,
             raise ValueError("Offline engine pack application or schema does not match")
         if manifest.get("target") != target:
             raise ValueError("Offline engine pack architecture does not match the target application")
+        components = manifest.get("components")
+        if components not in (["tesseract"], ["tesseract", "pandoc"]):
+            raise ValueError("Offline engine pack has unsupported component list")
+        if (pandoc_destination.exists() or pandoc_destination.is_symlink()) and "pandoc" in components:
+            raise ValueError("Refusing to overwrite existing Pandoc notices or source")
         records = manifest.get("files")
         if not isinstance(records, dict) or set(names) != set(records) | {"OFFLINE_ENGINE_PACK.json"}:
             raise ValueError("Offline engine pack file list does not match its manifest")
@@ -200,18 +211,24 @@ def install_overlay(archive_path: Path, app_dir: Path, target: str) -> dict[str,
                     target_path.chmod(mode & 0o777)
             staged_engines = stage / "engines"
             staged_pandoc = stage / "third-party/Pandoc"
-            if not staged_engines.is_dir() or not staged_pandoc.is_dir():
-                raise ValueError("Offline engine pack is missing engine files or Pandoc source notices")
+            if not staged_engines.is_dir():
+                raise ValueError("Offline engine pack is missing its private engine directory")
+            if "tesseract" not in components or not (staged_engines / "tesseract/model-provenance.json").is_file():
+                raise ValueError("Offline engine pack is missing Tesseract provenance")
+            if "pandoc" in components and not staged_pandoc.is_dir():
+                raise ValueError("Combined engine pack is missing Pandoc source notices")
             os.replace(staged_engines, app_dir / "engines")
-            try:
-                os.replace(staged_pandoc, pandoc_destination)
-            except Exception:
-                shutil.rmtree(app_dir / "engines", ignore_errors=True)
-                raise
+            if "pandoc" in components:
+                try:
+                    os.replace(staged_pandoc, pandoc_destination)
+                except Exception:
+                    shutil.rmtree(app_dir / "engines", ignore_errors=True)
+                    raise
     return {
         "application": str(app),
         "target": target,
         "installed_files": len(records),
+        "components": components,
         "installed_bytes": sum(int(item["bytes"]) for item in records.values()),
         "result": "installed without overwriting application files",
     }

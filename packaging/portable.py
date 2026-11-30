@@ -13,6 +13,8 @@ import zipfile
 from pathlib import Path
 
 from dependency_notices import collect
+from offline_engine_overlay import create_overlay, install_overlay
+from ocr_quality import load_cases, score as score_ocr
 from package import CFG, R, TARGETS, check_binary, payload, validate_host
 
 OCR_PACK_TARGETS = frozenset({
@@ -157,7 +159,7 @@ def required_network_tracer():
     return tracer
 
 
-def smoke_ocr(command, directory, target):
+def smoke_ocr(command, directory, target, evaluate_quality=False):
     fixture = R / "tests/fixtures/ocr-english.png"
     tracer = required_network_tracer()
 
@@ -261,6 +263,29 @@ def smoke_ocr(command, directory, target):
     if result["preview"].strip() != "LOCAL DOCUMENT OCR":
         raise SystemExit("Packaged OCR did not recognize the reference text")
 
+    quality = []
+    if evaluate_quality:
+        reference_dir = R / "tests/fixtures/ocr-quality"
+        for case in load_cases(reference_dir):
+            observed = offline_cli(
+                [command, "--cli", "ocr-png", case["path"]],
+                f"ocr-reference-{case['file']}",
+            )["preview"]
+            measured = score_ocr(str(case["reference"]), str(observed))
+            measured.update({
+                "fixture": str(case["file"]),
+                "fixture_sha256": case["sha256"],
+                "reference_license": case["license"],
+                "maximum_accepted_wer": case["max_wer"],
+                "maximum_accepted_cer": case["max_cer"],
+            })
+            if measured["wer"] > case["max_wer"] or measured["cer"] > case["max_cer"]:
+                raise SystemExit(
+                    f"Packaged OCR reference regression for {case['file']}: "
+                    f"WER={measured['wer']:.4f}, CER={measured['cer']:.4f}"
+                )
+            quality.append(measured)
+
     source_pdf = R / "tests/fixtures/two-pages.pdf"
     selected_pdf = directory / "selected-page.pdf"
     created = offline_cli(
@@ -316,6 +341,7 @@ def smoke_ocr(command, directory, target):
     after = file_sha256(selected_pdf)
     if retry.returncode == 0 or before != after or source_before != file_sha256(source_pdf):
         raise SystemExit("Packaged OCR did not preserve the existing selected-page output")
+    return quality
 
 
 def main():
@@ -393,13 +419,68 @@ def main():
             print(f"Verified extracted OCR traineddata: {model_path} (SHA-256 {model_digest})")
             smoke_ocr(command, extracted, args.target)
 
+            # Exercise an independently installable OCR-only pack against the
+            # same app payload after placing it in a fresh install directory.
+            overlay = create_overlay(
+                bundle,
+                temp / f"document-studio-{args.target}-ocr-engines-only.zip",
+                args.target,
+                include_pandoc=False,
+            )
+            installed = temp / "installed application"
+            installed.mkdir()
+            installed_executable = installed / executable
+            shutil.copy2(bundle / executable, installed_executable)
+            shutil.copytree(bundle / "third-party", installed / "third-party")
+            install_report = install_overlay(overlay, installed, args.target)
+            verify_extracted_ocr_pack(installed_executable, args.target)
+            installed_smoke_dir = temp / "installed engine smoke"
+            installed_smoke_dir.mkdir()
+            quality = smoke_ocr(
+                installed_executable,
+                installed_smoke_dir,
+                args.target,
+                evaluate_quality=True,
+            )
+            # The report describes the separately installed expansion pack.
+            # `model_path` belongs to the extracted portable preview; reading
+            # provenance there would not verify the app-relative overlay.
+            installed_provenance = installed / "engines/tesseract/model-provenance.json"
+            provenance = json.loads(installed_provenance.read_text(encoding="utf-8"))
+        else:
+            overlay = None
+            install_report = None
+            quality = []
+            provenance = None
+
         with archive.open("rb") as source:
             digest = hashlib.file_digest(source, "sha256").hexdigest()
         args.output.mkdir(parents=True, exist_ok=False)
         shutil.copy2(archive, args.output / archive.name)
-        (args.output / "SHA256SUMS").write_text(
-            f"{digest}  {archive.name}\n", encoding="ascii"
-        )
+        sums = [f"{digest}  {archive.name}"]
+        if overlay is not None:
+            with overlay.open("rb") as source:
+                overlay_digest = hashlib.file_digest(source, "sha256").hexdigest()
+            shutil.copy2(overlay, args.output / overlay.name)
+            sums.append(f"{overlay_digest}  {overlay.name}")
+            (args.output / "ocr-quality-report.json").write_text(json.dumps({
+                "schema_version": 1,
+                "target": args.target,
+                "engine": provenance.get("engine"),
+                "model": provenance.get("model"),
+                "overlay": {
+                    "file": overlay.name,
+                    "sha256": overlay_digest,
+                    "compressed_bytes": overlay.stat().st_size,
+                    **install_report,
+                },
+                "reference_dataset": "four synthetic English text images",
+                "reference_license": "CC0-1.0; DejaVu Sans rasterization provenance in fixture FONT-COPYRIGHT",
+                "normalization": "Unicode NFC, case-fold, collapsed whitespace; punctuation retained",
+                "measurements": quality,
+                "scope": "small controlled synthetic regression set, not a general OCR accuracy estimate",
+            }, indent=2) + "\n", encoding="utf-8")
+        (args.output / "SHA256SUMS").write_text("".join(f"{line}\n" for line in sums), encoding="ascii")
 
 
 if __name__ == "__main__":

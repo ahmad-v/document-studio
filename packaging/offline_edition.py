@@ -190,7 +190,7 @@ def run_offline(command, root: Path, trace: Path, bundle: Path, target: str, tim
     return result
 
 
-def smoke_bundle(bundle: Path, target: str) -> None:
+def smoke_bundle(bundle: Path, target: str, evaluate_ocr_quality: bool = False) -> dict[str, object]:
     executable_name = CFG["name"] + (".exe" if "windows" in target else "")
     app = bundle / executable_name
     check_binary(app, target)
@@ -230,7 +230,8 @@ def smoke_bundle(bundle: Path, target: str) -> None:
     # Keep OCR-generated reports outside the payload so the second, extracted
     # smoke exercises a pristine archive and the bundle contains no test data.
     with tempfile.TemporaryDirectory(prefix="document-offline-ocr-smoke-") as temporary:
-        smoke_ocr(app, Path(temporary), target)
+        quality = smoke_ocr(app, Path(temporary), target, evaluate_quality=evaluate_ocr_quality)
+    return {"ocr_reference_measurements": quality}
 
 
 def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target: str) -> Path:
@@ -302,7 +303,7 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
         if baseline_notice.read_text(encoding="utf-8") != "preserve pre-existing notices\n":
             raise RuntimeError("Offline engine installation modified existing application notices")
         try:
-            smoke_bundle(installed, target)
+            installed_smoke = smoke_bundle(installed, target, evaluate_ocr_quality=True)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             raise RuntimeError(f"Installed offline engine overlay smoke failed: {error}") from error
 
@@ -331,6 +332,13 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
                 **install_report,
                 "application_operation": "Pandoc structural conversion and OCR completed from the installed engine overlay",
                 "baseline_notice_preservation": "passed",
+            },
+            "ocr_quality_reference": {
+                **installed_smoke,
+                "dataset": "four synthetic, hash-pinned English text images",
+                "dataset_license": "CC0-1.0",
+                "normalization": "Unicode NFC, case-fold, collapsed whitespace; punctuation retained",
+                "scope": "controlled synthetic regression fixtures; not a broad OCR accuracy estimate",
             },
             "uncompressed_bundle_bytes": sum(path.stat().st_size for path in bundle.rglob("*") if path.is_file()),
             "offline_smokes": ["private Pandoc structural Markdown-to-HTML", "private Tesseract English OCR", "extracted archive repeat", "installed engine-only overlay with existing app payload"],
