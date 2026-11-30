@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/offline-edition.yml'
       - 'packaging/offline_edition.py'
+      - 'packaging/offline_engine_overlay.py'
       - 'packaging/offline_matrix.py'
       - 'packaging/build_ocr_pack.py'
       - 'packaging/pandoc_engine.py'
