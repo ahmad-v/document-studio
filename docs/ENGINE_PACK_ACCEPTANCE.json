@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "evidence_scope": "unsigned application-relative development packs; extracted offline smoke only",
+  "evidence_scope": "unsigned application-relative development packs; hosted extracted and installed-overlay conversion/OCR smokes",
   "engines": {
     "tesseract": {
       "version": "5.5.0",
@@ -145,5 +145,32 @@
       ]
     }
   },
-  "installation_lifecycle": "not_verified_by_engine_pack_smokes"
+  "installation_lifecycle": {
+    "status": "app_relative_development_overlay_install_and_post_install_use_verified",
+    "evidence": [
+      {
+        "workflow_run": 46367268681,
+        "targets": {
+          "x86_64-unknown-linux-gnu": {"job": 141675796651, "installed_files": 47, "installed_bytes": 194699853},
+          "aarch64-unknown-linux-gnu": {"job": 141675796969, "installed_files": 47, "installed_bytes": 206336583},
+          "aarch64-apple-darwin": {"job": 141675796657, "installed_files": 24, "installed_bytes": 215107234},
+          "x86_64-pc-windows-msvc": {"job": 141675796689, "installed_files": 22, "installed_bytes": 257409765}
+        },
+        "operations": [
+          "install the combined app-relative overlay into a fresh directory containing the native application and an existing third-party notice",
+          "verify the app-relative Pandoc and Tesseract manifests, hashes, and provenance after installation",
+          "perform Unicode Markdown-to-HTML conversion and English image/searchable-PDF OCR after installation",
+          "check network activity during those operations: Linux traces syscalls and fails on observed network calls, macOS sandbox and Windows Firewall deny outbound access",
+          "preserve the source, existing conversion output, and pre-existing application notice"
+        ],
+        "result": "passed",
+        "network_boundary": "Linux evidence is syscall detection, not OS-level denial; macOS/Windows apply platform network-denial controls",
+        "limitations": [
+          "unsigned development expansion pack only; no privileged or system installation",
+          "does not cover registry/file associations, upgrades, rollback, uninstall, or signed OS installers",
+          "Windows ARM64 is standalone OCR only; native Pandoc and combined offline edition remain unsupported"
+        ]
+      }
+    ]
+  }
 }
