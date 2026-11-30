@@ -14,6 +14,7 @@ from pathlib import Path
 
 from dependency_notices import collect
 from package import CFG, R, check_binary, payload, validate_host
+from offline_engine_overlay import create_overlay, install_overlay
 from pandoc_engine import TARGETS as PANDOC_TARGETS, descriptor as pandoc_descriptor
 from pandoc_engine import digest as sha256_file, provenance as pandoc_provenance
 from pandoc_engine import verify_pack as verify_pandoc_pack
@@ -287,11 +288,34 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
             smoke_bundle(extracted / name, target)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             raise RuntimeError(f"Extracted offline archive smoke failed: {error}") from error
+
+        # Verify the independently installable engine pack against an app-only
+        # payload, matching how it is applied to an installed baseline app.
+        overlay = create_overlay(bundle, root / f"document-studio-{target}-engines-only.zip", target)
+        installed = root / "installed-app"
+        installed.mkdir()
+        shutil.copy2(binary, installed / executable_name)
+        (installed / "third-party").mkdir()
+        baseline_notice = installed / "third-party/BASELINE_NOTICE.txt"
+        baseline_notice.write_text("preserve pre-existing notices\n", encoding="utf-8")
+        install_report = install_overlay(overlay, installed, target)
+        if baseline_notice.read_text(encoding="utf-8") != "preserve pre-existing notices\n":
+            raise RuntimeError("Offline engine installation modified existing application notices")
+        try:
+            smoke_bundle(installed, target)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            raise RuntimeError(f"Installed offline engine overlay smoke failed: {error}") from error
+
         output.mkdir(parents=True, exist_ok=False)
         final_archive = output / archive.name
         shutil.copy2(archive, final_archive)
         digest = sha256_file(final_archive)
+        final_overlay = output / overlay.name
+        shutil.copy2(overlay, final_overlay)
+        overlay_digest = sha256_file(final_overlay)
         (output / "SHA256SUMS").write_text(f"{digest}  {archive.name}\n", encoding="ascii")
+        with (output / "SHA256SUMS").open("a", encoding="ascii") as sums:
+            sums.write(f"{overlay_digest}  {final_overlay.name}\n")
         (output / "bundle-report.json").write_text(json.dumps({
             "schema_version": 1,
             "target": target,
@@ -300,9 +324,17 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
             "ocr_engine": "Tesseract; English traineddata",
             "archive_sha256": digest,
             "archive_bytes": final_archive.stat().st_size,
+            "engine_overlay": {
+                "file": final_overlay.name,
+                "sha256": overlay_digest,
+                "compressed_bytes": final_overlay.stat().st_size,
+                **install_report,
+                "application_operation": "Pandoc structural conversion and OCR completed from the installed engine overlay",
+                "baseline_notice_preservation": "passed",
+            },
             "uncompressed_bundle_bytes": sum(path.stat().st_size for path in bundle.rglob("*") if path.is_file()),
-            "offline_smokes": ["private Pandoc structural Markdown-to-HTML", "private Tesseract English OCR", "extracted archive repeat"],
-            "limitations": ["unsigned internal package", "not a system installer", "English-only experimental OCR", "Pandoc is structural and does not render PDF", "host GUI dependencies may be required"],
+            "offline_smokes": ["private Pandoc structural Markdown-to-HTML", "private Tesseract English OCR", "extracted archive repeat", "installed engine-only overlay with existing app payload"],
+            "limitations": ["unsigned internal package", "engine overlay is a development expansion pack, not an OS installer", "overlay lifecycle is tested in an isolated application directory, not a privileged system install", "English-only experimental OCR", "Pandoc is structural and does not render PDF", "host GUI dependencies may be required"],
         }, indent=2) + "\n", encoding="utf-8")
         return final_archive
 
