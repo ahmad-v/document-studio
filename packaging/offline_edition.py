@@ -257,12 +257,12 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
         collect(R, bundle, target, binary, features=("ocr",))
         copy_pack_files(pandoc_pack, bundle)
         (bundle / "PAYLOAD_STATUS.txt").write_text(
-            "Unsigned internal offline development edition. Includes pinned private Tesseract English OCR and Pandoc 3.14 engine packs with notices and provenance. Not an installer or release package.\n",
+            "Unsigned internal offline development edition. Includes pinned private Tesseract English, German and French OCR and Pandoc 3.14 engine packs with notices and provenance. Not an installer or release package.\n",
             encoding="utf-8",
         )
         (bundle / "OFFLINE_EDITION.txt").write_text(
-            "Unsigned internal development edition. Includes the verified private Tesseract English OCR pack and Pandoc 3.14 structural conversion engine.\n"
-            "OCR is experimental and English-only. Pandoc conversion is structural, not layout-preserving; it does not render PDF.\n",
+            "Unsigned internal development edition. Includes the verified private Tesseract English, German and French OCR pack and Pandoc 3.14 structural conversion engine.\n"
+            "OCR is experimental and its accuracy is not broadly validated. Pandoc conversion is structural, not layout-preserving; it does not render PDF.\n",
             encoding="utf-8",
         )
         try:
@@ -322,7 +322,7 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
             "target": target,
             "edition": "unsigned-offline-engines-development",
             "pandoc_version": "3.14",
-            "ocr_engine": "Tesseract; English traineddata",
+            "ocr_engine": "Tesseract; English, German and French tessdata_fast models",
             "archive_sha256": digest,
             "archive_bytes": final_archive.stat().st_size,
             "engine_overlay": {
@@ -341,8 +341,8 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
                 "scope": "controlled synthetic regression fixtures; not a broad OCR accuracy estimate",
             },
             "uncompressed_bundle_bytes": sum(path.stat().st_size for path in bundle.rglob("*") if path.is_file()),
-            "offline_smokes": ["private Pandoc structural Markdown-to-HTML", "private Tesseract English OCR", "extracted archive repeat", "installed engine-only overlay with existing app payload"],
-            "limitations": ["unsigned internal package", "engine overlay is a development expansion pack, not an OS installer", "overlay lifecycle is tested in an isolated application directory, not a privileged system install", "English-only experimental OCR", "Pandoc is structural and does not render PDF", "host GUI dependencies may be required"],
+            "offline_smokes": ["private Pandoc structural Markdown-to-HTML", "private Tesseract English, German and French model execution", "extracted archive repeat", "installed engine-only overlay with existing app payload"],
+            "limitations": ["unsigned internal package", "engine overlay is a development expansion pack, not an OS installer", "overlay lifecycle is tested in an isolated application directory, not a privileged system install", "experimental OCR accuracy is not broadly validated", "Pandoc is structural and does not render PDF", "host GUI dependencies may be required"],
         }, indent=2) + "\n", encoding="utf-8")
         return final_archive
 

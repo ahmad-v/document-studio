@@ -26,6 +26,7 @@ TESSDATA_COMMIT = "923915d4ced2a7235221788285785a29c4a42d4a"
 TESSDATA_SHA256 = "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"
 TESSDATA_LICENSE_COMMIT = "27cfc71a8874cce2483679eea010e391bb38c2ae"
 TESSDATA_LICENSE_SHA256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+OCR_LANGUAGE_MANIFEST = Path(__file__).with_name("ocr-language-models.json")
 MAX_DOWNLOAD = 32 * 1024 * 1024
 CORE_LIBRARIES = (
     "libc.so", "libm.so", "libpthread.so", "libdl.so", "librt.so",
@@ -124,6 +125,29 @@ def download(url: str, destination: Path, expected_sha256: str, limit: int) -> N
         raise RuntimeError(f"SHA-256 mismatch for {url}")
 
 
+def download_git_blob(
+    url: str, destination: Path, expected_sha1: str, expected_size: int, limit: int
+) -> str:
+    """Download a file pinned by its immutable Git commit/tree blob and return SHA-256."""
+    if not re.fullmatch(r"[0-9a-f]{40}", expected_sha1) or not 0 < expected_size <= limit:
+        raise RuntimeError("Invalid upstream Git blob pin")
+    request = urllib.request.Request(url, headers={"User-Agent": "Document-Studio-OCR-build/1"})
+    git_digest = hashlib.sha1(f"blob {expected_size}\0".encode("ascii"))
+    sha256 = hashlib.sha256()
+    size = 0
+    with urllib.request.urlopen(request, timeout=45) as response, destination.open("xb") as output:
+        while chunk := response.read(1024 * 1024):
+            size += len(chunk)
+            if size > expected_size or size > limit:
+                raise RuntimeError(f"Pinned model exceeded its recorded size: {url}")
+            git_digest.update(chunk)
+            sha256.update(chunk)
+            output.write(chunk)
+    if size != expected_size or git_digest.hexdigest() != expected_sha1:
+        raise RuntimeError(f"Git blob SHA-1 or size mismatch for {url}")
+    return sha256.hexdigest()
+
+
 def run(args: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
     completed = subprocess.run(args, cwd=cwd, env=env, check=True, text=True, capture_output=True)
     return completed.stdout.strip()
@@ -136,6 +160,34 @@ def owner_package(path: Path) -> str:
     if result.returncode:
         raise RuntimeError(f"No installed Debian package owns runtime library {path}")
     return result.stdout.splitlines()[0].split(": ", 1)[0].split(":", 1)[0]
+
+
+def load_language_model_pins() -> dict:
+    manifest = json.loads(OCR_LANGUAGE_MANIFEST.read_text(encoding="utf-8"))
+    if (
+        manifest.get("schema_version") != 1
+        or manifest.get("source_repository") != "https://github.com/tesseract-ocr/tessdata_fast"
+        or manifest.get("data_commit") != TESSDATA_COMMIT
+        or manifest.get("license") != "Apache-2.0"
+        or manifest.get("license_commit") != TESSDATA_LICENSE_COMMIT
+        or manifest.get("license_sha256") != TESSDATA_LICENSE_SHA256
+        or manifest.get("license_scope")
+        != "The pinned tessdata_fast README states all data in the repository are licensed under Apache-2.0; LICENSE grants reproduction and distribution in section 2."
+        or set(manifest.get("models", {})) != {"eng", "deu", "fra"}
+    ):
+        raise RuntimeError("Unsupported or incomplete official OCR language-model provenance")
+    if manifest.get("license_readme_sha256") != "5196105c05ef1eb4b690878ab01629f8638e4eb96202787cde345ec5bb1031a5":
+        raise RuntimeError("Pinned tessdata_fast redistribution README hash changed")
+    for language, model in manifest["models"].items():
+        if (
+            not re.fullmatch(r"[a-z]{3}", language)
+            or model.get("filename") != f"{language}.traineddata"
+            or not isinstance(model.get("name"), str)
+            or not isinstance(model.get("bytes"), int)
+            or not re.fullmatch(r"[0-9a-f]{40}", model.get("git_blob_sha1", ""))
+        ):
+            raise RuntimeError(f"Invalid pinned tessdata_fast record for {language}")
+    return manifest
 
 
 def main() -> None:
@@ -151,27 +203,43 @@ def main() -> None:
     except RuntimeError as error:
         parser.error(str(error))
 
+    language_manifest = load_language_model_pins()
+
     with tempfile.TemporaryDirectory(prefix="document-ocr-build-") as temp_name:
         temp = Path(temp_name)
         archive = temp / "tesseract-source.tar.gz"
-        model = temp / "eng.traineddata"
+        models_dir = temp / "models"
+        models_dir.mkdir()
         model_license = temp / "tessdata-LICENSE"
+        model_readme = temp / "tessdata-README.md"
         download(
             f"https://github.com/tesseract-ocr/tesseract/archive/{TESSERACT_COMMIT}.tar.gz",
             archive,
             TESSERACT_ARCHIVE_SHA256,
             8 * 1024 * 1024,
         )
-        download(
-            f"https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/{TESSDATA_COMMIT}/eng.traineddata",
-            model,
-            TESSDATA_SHA256,
-            8 * 1024 * 1024,
-        )
+        model_hashes = {}
+        for language, record in language_manifest["models"].items():
+            model_path = models_dir / record["filename"]
+            model_hashes[language] = download_git_blob(
+                f"https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/{TESSDATA_COMMIT}/{record['filename']}",
+                model_path,
+                record["git_blob_sha1"],
+                record["bytes"],
+                8 * 1024 * 1024,
+            )
+        if model_hashes["eng"] != TESSDATA_SHA256:
+            raise RuntimeError("English tessdata SHA-256 differs from the established pin")
         download(
             f"https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/{TESSDATA_LICENSE_COMMIT}/LICENSE",
             model_license,
             TESSDATA_LICENSE_SHA256,
+            64 * 1024,
+        )
+        download(
+            f"https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/{TESSDATA_LICENSE_COMMIT}/README.md",
+            model_readme,
+            language_manifest["license_readme_sha256"],
             64 * 1024,
         )
 
@@ -229,9 +297,37 @@ def main() -> None:
         tessdata_dir.mkdir()
         packed_executable = pack / ("tesseract.exe" if windows else "tesseract")
         shutil.copy2(executable, packed_executable)
-        shutil.copy2(model, tessdata_dir / "eng.traineddata")
+        for record in language_manifest["models"].values():
+            shutil.copy2(models_dir / record["filename"], tessdata_dir / record["filename"])
         shutil.copy2(source / "LICENSE", notice_dir / "Tesseract-LICENSE")
         shutil.copy2(model_license, notice_dir / "Tessdata-fast-LICENSE")
+        shutil.copy2(model_readme, notice_dir / "Tessdata-fast-README.md")
+        packed_models = {
+            language: {
+                "name": record["name"],
+                "filename": record["filename"],
+                "bytes": record["bytes"],
+                "git_blob_sha1": record["git_blob_sha1"],
+                "sha256": model_hashes[language],
+                "license": language_manifest["license"],
+                "source": f"{language_manifest['source_repository']}/blob/{TESSDATA_COMMIT}/{record['filename']}",
+            }
+            for language, record in language_manifest["models"].items()
+        }
+        (pack / "language-models.json").write_text(
+            json.dumps({
+                "schema_version": 1,
+                "source_repository": language_manifest["source_repository"],
+                "data_commit": TESSDATA_COMMIT,
+                "license": language_manifest["license"],
+                "license_commit": TESSDATA_LICENSE_COMMIT,
+                "license_sha256": TESSDATA_LICENSE_SHA256,
+                "license_readme_sha256": language_manifest["license_readme_sha256"],
+                "license_scope": language_manifest["license_scope"],
+                "models": packed_models,
+            }, indent=2) + "\n",
+            encoding="utf-8",
+        )
 
         runtime_paths: dict[str, Path] = {}
         package_versions: dict[str, str] = {}
@@ -280,10 +376,12 @@ def main() -> None:
         # Embed every private-library digest and the executable/model digests
         # into the application at compile time via the artifact pins file.
         executable_sha = hashlib.sha256(packed_executable.read_bytes()).hexdigest()
-        model_sha = hashlib.sha256((tessdata_dir / "eng.traineddata").read_bytes()).hexdigest()
+        model_sha = model_hashes["eng"]
         env_lines = [
             f"DOCUMENT_OCR_TESSERACT_SHA256={executable_sha}",
             f"DOCUMENT_OCR_ENGLISH_SHA256={model_sha}",
+            f"DOCUMENT_OCR_GERMAN_SHA256={model_hashes['deu']}",
+            f"DOCUMENT_OCR_FRENCH_SHA256={model_hashes['fra']}",
         ]
         if triplet is None:
             subprocess.run([
@@ -322,6 +420,10 @@ def main() -> None:
                 "source": f"https://github.com/tesseract-ocr/tessdata_fast/blob/{TESSDATA_COMMIT}/eng.traineddata",
                 "license_source_commit": TESSDATA_LICENSE_COMMIT,
                 "license_sha256": TESSDATA_LICENSE_SHA256,
+                "additional_models": packed_models,
+                "model_manifest_sha256": hashlib.sha256((pack / "language-models.json").read_bytes()).hexdigest(),
+                "license_readme_sha256": language_manifest["license_readme_sha256"],
+                "license_scope": language_manifest["license_scope"],
             },
             "private_library_manifest_sha256": libraries_sha,
             "build_dependencies": package_versions,

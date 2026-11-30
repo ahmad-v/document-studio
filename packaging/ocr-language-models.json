@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "source_repository": "https://github.com/tesseract-ocr/tessdata_fast",
+  "data_commit": "923915d4ced2a7235221788285785a29c4a42d4a",
+  "license": "Apache-2.0",
+  "license_commit": "27cfc71a8874cce2483679eea010e391bb38c2ae",
+  "license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+  "license_readme_sha256": "5196105c05ef1eb4b690878ab01629f8638e4eb96202787cde345ec5bb1031a5",
+  "license_scope": "The pinned tessdata_fast README states all data in the repository are licensed under Apache-2.0; LICENSE grants reproduction and distribution in section 2.",
+  "models": {
+    "eng": {
+      "name": "English",
+      "filename": "eng.traineddata",
+      "bytes": 4113088,
+      "git_blob_sha1": "bbef4675053b5b468cdb477053e28b1c698ba08e"
+    },
+    "deu": {
+      "name": "German",
+      "filename": "deu.traineddata",
+      "bytes": 1525436,
+      "git_blob_sha1": "97ed7b2b60f2771c07040660ef0f6daf596dc7bf"
+    },
+    "fra": {
+      "name": "French",
+      "filename": "fra.traineddata",
+      "bytes": 1130365,
+      "git_blob_sha1": "d9e2b2160be0d1ca3b8f1bf2730fae476ef3b4a6"
+    }
+  }
+}

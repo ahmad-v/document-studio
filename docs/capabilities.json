@@ -40,7 +40,7 @@
     },
     {
       "operation": "ocr-png-pdf",
-      "description": "One-page searchable PDF from PNG using a hash-verified application-private English OCR pack and Localwright EngineRuntime where supported",
+      "description": "One-page searchable PDF from PNG using hash-verified app-private OCR models (eng/deu/fra) and Localwright EngineRuntime where supported; multilingual model route awaits native-pack verification",
       "status": "implemented-unverified",
       "targets": [
         "x86_64-unknown-linux-gnu"
@@ -49,7 +49,7 @@
     },
     {
       "operation": "ocr-pdf",
-      "description": "Create a searchable raster-page PDF from a 1–20-page source using the private English OCR pack. Optional JSON {\"pages\":[2,4]} selects unique 1-based pages in output order; blank processes all pages. Original structure is not retained.",
+      "description": "Create a searchable raster-page PDF from a 1–20-page source using the private OCR pack. Optional JSON {\"pages\":[2,4],\"language\":\"deu\"} selects unique 1-based pages and a bundled model (eng/deu/fra); blank selects all pages in English. German/French execution awaits verification. Original structure is not retained.",
       "status": "implemented-unverified",
       "targets": [
         "x86_64-unknown-linux-gnu",
@@ -58,11 +58,11 @@
         "x86_64-pc-windows-msvc",
         "aarch64-pc-windows-msvc"
       ],
-      "fixture_status": "Extracted offline pack smoke passed selected-page searchable-PDF OCR, page-text isolation, no-overwrite and network-denial checks on all five native targets. Linux x64/ARM64: run 46293270038 per-target jobs; Windows x64: 46297045233; Apple Silicon: 46302629528; Windows ARM64 standalone OCR pack: 46309087669. English-only; installer lifecycle is not verified."
+      "fixture_status": "Extracted English offline pack smoke passed selected-page searchable-PDF OCR, page-text isolation, no-overwrite and network-denial checks on all five native targets. Linux x64/ARM64: run 46293270038 per-target jobs; Windows x64: 46297045233; Apple Silicon: 46302629528; Windows ARM64 standalone OCR pack: 46309087669. Current source adds German/French models and selection; new native pack/runtime verification and language-specific accuracy are pending. Installer lifecycle is not verified."
     },
     {
       "operation": "ocr-png",
-      "description": "Experimental English PNG OCR with a hash-verified application-private Tesseract pack; uses Localwright EngineRuntime where loader and platform launch requirements permit",
+      "description": "Experimental PNG OCR with a hash-verified application-private Tesseract pack; the current source supports bundled eng/deu/fra model selection through Localwright EngineRuntime where launch requirements permit",
       "status": "implemented-unverified",
       "targets": [
         "x86_64-unknown-linux-gnu",
@@ -71,7 +71,7 @@
         "x86_64-pc-windows-msvc",
         "aarch64-pc-windows-msvc"
       ],
-      "fixture_status": "Extracted offline pack smoke recognized the English PNG reference on all five native targets. Windows ARM64 standalone OCR pack: run 46309087669, job 141491130953. See docs/ENGINE_PACK_ACCEPTANCE.json; installer lifecycle is not verified."
+      "fixture_status": "Extracted offline pack smoke recognized the English PNG reference on all five native targets. Windows ARM64 standalone OCR pack: run 46309087669, job 141491130953. German/French model selection is implemented in current source; model-pack build and execution verification are pending. See docs/ENGINE_PACK_ACCEPTANCE.json; installer lifecycle is not verified."
     },
     {
       "operation": "docx-text",
