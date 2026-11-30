@@ -388,7 +388,10 @@ pub fn searchable_pdf_document(input: &Path, parameter: &str, job: &Job) -> Resu
 
 fn language_model(language: &str) -> Result<(&'static str, Option<&'static str>)> {
     match language {
-        "eng" => Ok(("eng.traineddata", option_env!("DOCUMENT_OCR_ENGLISH_SHA256"))),
+        "eng" => Ok((
+            "eng.traineddata",
+            option_env!("DOCUMENT_OCR_ENGLISH_SHA256"),
+        )),
         "deu" => Ok(("deu.traineddata", option_env!("DOCUMENT_OCR_GERMAN_SHA256"))),
         "fra" => Ok(("fra.traineddata", option_env!("DOCUMENT_OCR_FRENCH_SHA256"))),
         _ => Err(Error::input("OCR language is not available in this build")),
@@ -486,11 +489,36 @@ fn run_with_engine_runtime(request: RuntimeRequest<'_>, job: &Job) -> Result<Vec
         || cache_dir.to_str().is_none()
     {
         #[cfg(target_os = "linux")]
-        return run_direct(&executable, &model, &image, pdf, output_limit, None, job, language);
+        return run_direct(
+            &executable,
+            &model,
+            &image,
+            pdf,
+            output_limit,
+            None,
+            job,
+            language,
+        );
         #[cfg(target_os = "macos")]
-        return run_direct(&executable, &model, &image, pdf, output_limit, job, language);
+        return run_direct(
+            &executable,
+            &model,
+            &image,
+            pdf,
+            output_limit,
+            job,
+            language,
+        );
         #[cfg(target_os = "windows")]
-        return run_direct(&executable, &model, &image, pdf, output_limit, job, language);
+        return run_direct(
+            &executable,
+            &model,
+            &image,
+            pdf,
+            output_limit,
+            job,
+            language,
+        );
     }
     let spec = tesseract_engine_spec(
         executable_name,
@@ -563,8 +591,8 @@ fn tesseract_engine_spec(
             direction: "input-to-output".into(),
             operation: format!("{language} OCR"),
             engine: "Tesseract".into(),
-            limitations:
-                "Recognition quality depends on the selected language model and input.".into(),
+            limitations: "Recognition quality depends on the selected language model and input."
+                .into(),
             fixture: "Document Studio OCR fixtures".into(),
         }],
         timeout_ms: 45_000,
@@ -669,9 +697,15 @@ mod tests {
 
     #[test]
     fn selected_pdf_pages_default_all_and_preserve_explicit_order() {
-        assert_eq!(parse_options("", Some(3)).unwrap().1.unwrap(), vec![0, 1, 2]);
         assert_eq!(
-            parse_options(r#"{"pages":[3,1]}"#, Some(3)).unwrap().1.unwrap(),
+            parse_options("", Some(3)).unwrap().1.unwrap(),
+            vec![0, 1, 2]
+        );
+        assert_eq!(
+            parse_options(r#"{"pages":[3,1]}"#, Some(3))
+                .unwrap()
+                .1
+                .unwrap(),
             vec![2, 0]
         );
         assert_eq!(
@@ -773,10 +807,7 @@ mod tests {
         let image = directory.path().join("input.png");
         std::fs::write(&image, b"fixture image").unwrap();
         let digest = format!("{:x}", Sha256::digest(script));
-        let expected = format!(
-            "{}|deu",
-            tessdata.parent().unwrap().display(),
-        );
+        let expected = format!("{}|deu", tessdata.parent().unwrap().display(),);
 
         let output = run_with_engine_runtime(
             RuntimeRequest {

@@ -598,8 +598,7 @@ pub fn handle(r: Request, j: Job) -> Result<Outcome> {
             write_bytes(&r.output, &pdf)?;
             written = Some(r.output);
             warnings.push(
-                "Experimental OCR. Review the searchable text against the original image."
-                    .into(),
+                "Experimental OCR. Review the searchable text against the original image.".into(),
             );
             "Created a one-page searchable PDF".into()
         }
