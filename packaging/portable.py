@@ -390,6 +390,46 @@ def smoke_ocr(command, directory, target, evaluate_quality=False):
     if "page" not in normalized_text or "one" in normalized_text.split():
         raise SystemExit("Selected-page OCR output did not contain only the requested page text")
 
+    # Exercise language selection through the searchable-PDF route as well as
+    # the PNG route above.  The synthetic two-page fixture is intentionally an
+    # English functional fixture: this verifies that each installed language
+    # pack can drive selected-page PDF OCR and produce an extractable text
+    # layer.  Recognition quality for each language is measured separately by
+    # the hash-pinned reference fixtures below; this is not an accuracy claim.
+    for language in ("eng", "deu", "fra", "ita", "spa"):
+        language_pdf = directory / f"selected-page-{language}.pdf"
+        created = offline_cli(
+            [
+                command,
+                "--cli",
+                "ocr-pdf",
+                str(source_pdf),
+                str(language_pdf),
+                json.dumps({"pages": [2], "language": language}),
+            ],
+            f"ocr-selected-page-{language}",
+        )
+        if not language_pdf.is_file() or "searchable PDF" not in created["preview"]:
+            raise SystemExit(
+                f"Packaged {language} OCR did not create a selected-page searchable PDF"
+            )
+        properties = offline_cli(
+            [command, "--cli", "pdf-info", str(language_pdf), "", ""],
+            f"ocr-selected-page-{language}-properties",
+        )
+        if json.loads(properties["preview"])["pages"] != 1:
+            raise SystemExit(
+                f"Packaged {language} selected-page OCR output does not contain exactly one page"
+            )
+        extracted = offline_cli(
+            [command, "--cli", "pdf-text", str(language_pdf), "", ""],
+            f"ocr-selected-page-{language}-text",
+        )["preview"]
+        if not extracted.strip():
+            raise SystemExit(
+                f"Packaged {language} selected-page OCR output has no extractable text layer"
+            )
+
     def file_sha256(path):
         with path.open("rb") as source:
             return hashlib.file_digest(source, "sha256").hexdigest()
