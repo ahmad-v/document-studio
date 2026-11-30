@@ -355,7 +355,8 @@ def smoke_ocr(command, directory, target, evaluate_quality=False):
             if measured["wer"] > case["max_wer"] or measured["cer"] > case["max_cer"]:
                 raise SystemExit(
                     f"Packaged OCR reference regression for {case['file']}: "
-                    f"WER={measured['wer']:.4f}, CER={measured['cer']:.4f}"
+                    f"WER={measured['wer']:.4f}, CER={measured['cer']:.4f}; "
+                    f"reference={str(case['reference'])!r}, output={observed.strip()!r}"
                 )
             quality.append(measured)
 
