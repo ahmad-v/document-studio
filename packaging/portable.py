@@ -13,6 +13,7 @@ import zipfile
 from pathlib import Path
 
 from dependency_notices import collect
+from ocr_quality import load_cases, score as score_ocr
 from package import CFG, R, TARGETS, check_binary, payload, validate_host
 
 OCR_PACK_TARGETS = frozenset({
@@ -157,7 +158,7 @@ def required_network_tracer():
     return tracer
 
 
-def smoke_ocr(command, directory, target):
+def smoke_ocr(command, directory, target, evaluate_quality=False):
     fixture = R / "tests/fixtures/ocr-english.png"
     tracer = required_network_tracer()
 
@@ -261,6 +262,29 @@ def smoke_ocr(command, directory, target):
     if result["preview"].strip() != "LOCAL DOCUMENT OCR":
         raise SystemExit("Packaged OCR did not recognize the reference text")
 
+    quality = []
+    if evaluate_quality:
+        reference_dir = R / "tests/fixtures/ocr-quality"
+        for case in load_cases(reference_dir):
+            observed = offline_cli(
+                [command, "--cli", "ocr-png", case["path"]],
+                f"ocr-reference-{case['file']}",
+            )["preview"]
+            measured = score_ocr(str(case["reference"]), str(observed))
+            measured.update({
+                "fixture": str(case["file"]),
+                "fixture_sha256": case["sha256"],
+                "reference_license": case["license"],
+                "maximum_accepted_wer": case["max_wer"],
+                "maximum_accepted_cer": case["max_cer"],
+            })
+            if measured["wer"] > case["max_wer"] or measured["cer"] > case["max_cer"]:
+                raise SystemExit(
+                    f"Packaged OCR reference regression for {case['file']}: "
+                    f"WER={measured['wer']:.4f}, CER={measured['cer']:.4f}"
+                )
+            quality.append(measured)
+
     source_pdf = R / "tests/fixtures/two-pages.pdf"
     selected_pdf = directory / "selected-page.pdf"
     created = offline_cli(
@@ -316,6 +340,7 @@ def smoke_ocr(command, directory, target):
     after = file_sha256(selected_pdf)
     if retry.returncode == 0 or before != after or source_before != file_sha256(source_pdf):
         raise SystemExit("Packaged OCR did not preserve the existing selected-page output")
+    return quality
 
 
 def main():

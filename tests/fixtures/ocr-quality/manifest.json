@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "generator": "Pillow 13.0.0 with DejaVu Sans system font",
+  "license": "CC0-1.0",
+  "cases": [
+    {
+      "file": "reference-01.png",
+      "reference": "LOCAL DOCUMENT OCR",
+      "license": "Synthetic pixel image and reference text dedicated to CC0-1.0; DejaVu Sans output, see fixture FONT-COPYRIGHT.",
+      "sha256": "60c9b45d57319ed828429ad1c3793a9e738b96de86284b225035928fa5b8732c",
+      "max_wer": 0.0,
+      "max_cer": 0.0
+    },
+    {
+      "file": "reference-02.png",
+      "reference": "Document page two Selected OCR text",
+      "license": "Synthetic pixel image and reference text dedicated to CC0-1.0; DejaVu Sans output, see fixture FONT-COPYRIGHT.",
+      "sha256": "f0249895a5c358afe607599d580f8682085f29ac0636d978d3fc5d6f4e4bb148",
+      "max_wer": 0.0,
+      "max_cer": 0.0
+    },
+    {
+      "file": "reference-03.png",
+      "reference": "Invoice 2048: $19.95 Item #42 / Qty 3",
+      "license": "Synthetic pixel image and reference text dedicated to CC0-1.0; DejaVu Sans output, see fixture FONT-COPYRIGHT.",
+      "sha256": "81ece074cf263373926e4d8219375140709323d3766e9424abd2d569fb127733",
+      "max_wer": 0.0,
+      "max_cer": 0.0
+    },
+    {
+      "file": "reference-04.png",
+      "reference": "Source files stay local. No network is required.",
+      "license": "Synthetic pixel image and reference text dedicated to CC0-1.0; DejaVu Sans output, see fixture FONT-COPYRIGHT.",
+      "sha256": "fe29dae980e536c26c0c0441097b11788b299e5d329c54f708f38a11ea13da6e",
+      "max_wer": 0.0,
+      "max_cer": 0.0
+    }
+  ],
+  "typeface": {
+    "name": "DejaVu Sans",
+    "source": "Debian fonts-dejavu-core system font package",
+    "license": "Bitstream Vera License; see FONT-COPYRIGHT",
+    "font_file_distributed": false,
+    "fixture_output_license": "CC0-1.0"
+  }
+}

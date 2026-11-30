@@ -1,0 +1,51 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from ocr_quality import edit_distance, load_cases, normalize, score
+
+
+class OcrQualityTests(unittest.TestCase):
+    def test_normalization_is_nfc_casefolded_and_whitespace_stable(self):
+        self.assertEqual(normalize("Cafe\u0301  TEXT\n"), "café text")
+
+    def test_edit_distance_and_rates_use_independent_reference(self):
+        self.assertEqual(edit_distance(list("kitten"), list("sitting")), 3)
+        measured = score("Invoice 2048", "Invoice 2084")
+        self.assertEqual(measured["word_errors"], 1)
+        self.assertEqual(measured["character_errors"], 2)
+        self.assertGreater(measured["wer"], 0)
+        self.assertGreater(measured["cer"], 0)
+
+    def test_checked_in_synthetic_fixture_manifest_is_cc0_and_hash_pinned(self):
+        root = Path(__file__).parents[1] / "tests/fixtures/ocr-quality"
+        cases = load_cases(root)
+        self.assertEqual(len(cases), 4)
+        self.assertTrue(all(case["max_wer"] == 0.0 and case["max_cer"] == 0.0 for case in cases))
+
+    def test_rejects_fixture_hash_mismatch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "sample.png").write_bytes(b"not the recorded image")
+            (root / "FONT-COPYRIGHT").write_text("fixture font notice", encoding="utf-8")
+            (root / "manifest.json").write_text(json.dumps({
+                "schema_version": 1,
+                "license": "CC0-1.0",
+                "typeface": {
+                    "license": "Bitstream Vera License; see FONT-COPYRIGHT",
+                    "font_file_distributed": False,
+                },
+                "cases": [{
+                    "file": "sample.png",
+                    "reference": "known text",
+                    "license": "Synthetic pixel image and reference text dedicated to CC0-1.0; DejaVu Sans output, see fixture FONT-COPYRIGHT.",
+                    "sha256": "0" * 64,
+                }],
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                load_cases(root)
+
+
+if __name__ == "__main__":
+    unittest.main()

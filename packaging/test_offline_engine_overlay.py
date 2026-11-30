@@ -61,6 +61,18 @@ class OfflineEngineOverlayTests(unittest.TestCase):
             self.assertEqual(existing.read_text(encoding="utf-8"), "retain")
             self.assertTrue((app_dir / "third-party/Pandoc/COPYING.md").is_file())
 
+    def test_overlay_contains_only_engine_assets_and_pandoc_corresponding_source_not_app_binary(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = self.make_bundle(root)
+            overlay = create_overlay(bundle, root / "engines.zip", TARGET)
+            with zipfile.ZipFile(overlay) as archive:
+                names = set(archive.namelist())
+            self.assertNotIn(CFG["name"], names)
+            self.assertIn("engines/pandoc/bin/pandoc", names)
+            self.assertIn("third-party/Pandoc/COPYING.md", names)
+            self.assertIn("OFFLINE_ENGINE_PACK.json", names)
+
     def test_refuses_wrong_architecture_and_does_not_install_any_files(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
