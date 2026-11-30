@@ -1,4 +1,7 @@
 #![forbid(unsafe_code)]
+#[cfg(feature = "gui")]
+mod operation_localization;
+
 fn main() {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     #[cfg(feature = "gui")]
@@ -47,11 +50,12 @@ fn main() {
         return;
     }
     #[cfg(feature = "gui")]
-    if let Err(e) = localwright_ui::run_with_saved_appearance(
+    if let Err(e) = localwright_ui::run_with_localized_operations(
         "Document Studio",
         "document-studio",
         document_studio::OPERATIONS,
         document_studio::handle,
+        operation_localization::translate_operation,
     ) {
         eprintln!("{e}");
         std::process::exit(1);

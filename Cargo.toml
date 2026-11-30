@@ -8,8 +8,8 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
-localwright-core = { git = "https://github.com/ahmad-v/localwright", rev = "684c98339d2c9a6d68609039c03d531fdc47f9b7", version = "=0.1.0" }
-localwright-ui = { git = "https://github.com/ahmad-v/localwright", rev = "684c98339d2c9a6d68609039c03d531fdc47f9b7", version = "=0.1.0", optional = true }
+localwright-core = { git = "https://github.com/ahmad-v/localwright", rev = "649981806b4b1b98cd194da98feee668081e8b37", version = "=0.1.0" }
+localwright-ui = { git = "https://github.com/ahmad-v/localwright", rev = "649981806b4b1b98cd194da98feee668081e8b37", version = "=0.1.0", optional = true }
 serde_json = "=1.0.140"
 serde = { version = "=1.0.221", features = ["derive"] }
 sha2 = { version = "=0.10.9", optional = true }
