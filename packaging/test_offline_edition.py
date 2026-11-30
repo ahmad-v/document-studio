@@ -11,6 +11,7 @@ from offline_edition import (
     build,
     copy_pack_files,
     extract_bundle_zip,
+    installed_lifecycle_evidence,
     run_offline,
     verify_pandoc_in_bundle,
     write_bundle_zip,
@@ -22,6 +23,50 @@ from portable import private_ocr_executable
 
 
 class OfflineEditionTests(unittest.TestCase):
+    def test_installed_lifecycle_evidence_requires_post_install_operations(self):
+        install = {
+            "target": "x86_64-unknown-linux-gnu",
+            "components": ["tesseract", "pandoc"],
+            "installed_files": 47,
+            "installed_bytes": 194699853,
+            "result": "installed without overwriting application files",
+        }
+        smoke = {
+            "pandoc_conversion_passed": True,
+            "ocr_passed": True,
+            "network_check_passed": True,
+        }
+
+        evidence = installed_lifecycle_evidence(install["target"], install, smoke)
+
+        self.assertEqual(evidence["status"], "passed")
+        self.assertEqual(evidence["installed_files"], 47)
+        self.assertIn("strace", evidence["network_check"])
+        self.assertIn("detection, not OS-level network denial", evidence["network_check"])
+        self.assertIn("not a conventional OS installer", evidence["limitations"])
+        self.assertIn("Windows ARM64", evidence["limitations"][-1])
+        for target, marker in (
+            ("aarch64-apple-darwin", "sandbox-exec denies"),
+            ("x86_64-pc-windows-msvc", "Firewall blocks outbound"),
+        ):
+            selected = dict(install, target=target)
+            platform_evidence = installed_lifecycle_evidence(target, selected, smoke)
+            with self.subTest(target=target):
+                self.assertIn(marker, platform_evidence["network_check"])
+        for missing in ("pandoc_conversion_passed", "ocr_passed", "network_check_passed"):
+            failed_smoke = dict(smoke)
+            failed_smoke[missing] = False
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "pass"):
+                installed_lifecycle_evidence(install["target"], install, failed_smoke)
+
+    def test_installed_lifecycle_does_not_claim_windows_arm64_pandoc(self):
+        with self.assertRaisesRegex(ValueError, "No combined installed-edition"):
+            installed_lifecycle_evidence(
+                "aarch64-pc-windows-msvc",
+                {"target": "aarch64-pc-windows-msvc", "components": ["tesseract", "pandoc"]},
+                {"pandoc_conversion_passed": True, "ocr_passed": True, "network_check_passed": True},
+            )
+
     def test_bundle_zip_normalizes_pre_1980_file_timestamps(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
