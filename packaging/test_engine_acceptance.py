@@ -45,7 +45,18 @@ class EngineAcceptanceTests(unittest.TestCase):
         unsupported = targets["aarch64-pc-windows-msvc"]
         self.assertEqual(unsupported["status"], "unsupported")
         self.assertIn("no reviewed native", unsupported["reason"])
-        self.assertEqual(self.matrix["installation_lifecycle"], "not_verified_by_engine_pack_smokes")
+        lifecycle = self.matrix["installation_lifecycle"]
+        self.assertEqual(lifecycle["status"], "app_relative_development_overlay_install_and_post_install_use_verified")
+        self.assertEqual(len(lifecycle["evidence"]), 1)
+        install_evidence = lifecycle["evidence"][0]
+        self.assertEqual(install_evidence["workflow_run"], 46367268681)
+        self.assertEqual(
+            set(install_evidence["targets"]),
+            REQUIRED_TARGETS - {"aarch64-pc-windows-msvc"},
+        )
+        self.assertEqual(install_evidence["result"], "passed")
+        self.assertIn("not OS-level denial", install_evidence["network_boundary"])
+        self.assertIn("does not cover registry/file associations", install_evidence["limitations"][1])
 
     def test_capability_registry_matches_engine_target_matrix(self):
         registry = json.loads((ROOT / "docs/capabilities.json").read_text(encoding="utf-8"))
