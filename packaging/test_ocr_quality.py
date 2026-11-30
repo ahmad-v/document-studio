@@ -43,6 +43,13 @@ class OcrQualityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unavailable language"):
                 load_cases(fixture_root)
 
+    def test_french_case_matches_pinned_tesseract_apostrophe_form_without_tolerance(self):
+        root = Path(__file__).parents[1] / "tests/fixtures/ocr-quality"
+        french = next(case for case in load_cases(root) if case["language"] == "fra")
+        self.assertEqual(french["reference"], "Le français paraît déjà l'été.")
+        self.assertEqual(french["max_wer"], 0.0)
+        self.assertEqual(french["max_cer"], 0.0)
+
     def test_rejects_fixture_hash_mismatch(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
