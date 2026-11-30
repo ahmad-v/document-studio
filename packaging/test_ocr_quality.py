@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -28,13 +29,15 @@ class OcrQualityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "sample.png").write_bytes(b"not the recorded image")
-            (root / "FONT-COPYRIGHT").write_text("fixture font notice", encoding="utf-8")
+            notice = root / "FONT-COPYRIGHT"
+            notice.write_text("fixture font notice", encoding="utf-8")
             (root / "manifest.json").write_text(json.dumps({
                 "schema_version": 1,
                 "license": "CC0-1.0",
                 "typeface": {
                     "license": "Bitstream Vera License; see FONT-COPYRIGHT",
                     "font_file_distributed": False,
+                    "notice_sha256": hashlib.sha256(notice.read_bytes()).hexdigest(),
                 },
                 "cases": [{
                     "file": "sample.png",

@@ -39,6 +39,7 @@ class OfflineEngineOverlayTests(unittest.TestCase):
         (bundle / "engines/manifest.json").write_text('{"engines":[]}\n', encoding="utf-8")
         (bundle / "engines/pandoc/bin/pandoc").write_bytes(b"pandoc")
         (bundle / "engines/tesseract/tessdata/eng.traineddata").write_bytes(b"model")
+        (bundle / "engines/tesseract/model-provenance.json").write_text("{}\n", encoding="utf-8")
         (bundle / "third-party/Pandoc/COPYING.md").write_text("GPL notice", encoding="utf-8")
         return bundle
 
@@ -72,6 +73,26 @@ class OfflineEngineOverlayTests(unittest.TestCase):
             self.assertIn("engines/pandoc/bin/pandoc", names)
             self.assertIn("third-party/Pandoc/COPYING.md", names)
             self.assertIn("OFFLINE_ENGINE_PACK.json", names)
+
+    def test_ocr_only_overlay_installs_without_pandoc_and_keeps_only_tesseract(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = self.make_bundle(root)
+            overlay = create_overlay(bundle, root / "ocr-only.zip", TARGET, include_pandoc=False)
+            with zipfile.ZipFile(overlay) as archive:
+                names = set(archive.namelist())
+            self.assertIn("engines/tesseract/tessdata/eng.traineddata", names)
+            self.assertNotIn("engines/pandoc/bin/pandoc", names)
+            self.assertFalse(any(name.startswith("third-party/Pandoc/") for name in names))
+
+            app_dir = root / "installed"
+            app_dir.mkdir()
+            (app_dir / CFG["name"]).write_bytes(elf_fixture())
+            (app_dir / "third-party").mkdir()
+            report = install_overlay(overlay, app_dir, TARGET)
+            self.assertEqual(report["components"], ["tesseract"])
+            self.assertTrue((app_dir / "engines/tesseract/tessdata/eng.traineddata").is_file())
+            self.assertFalse((app_dir / "third-party/Pandoc").exists())
 
     def test_refuses_wrong_architecture_and_does_not_install_any_files(self):
         with tempfile.TemporaryDirectory() as temporary:

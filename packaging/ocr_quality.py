@@ -59,6 +59,9 @@ def load_cases(root: Path) -> list[dict[str, object]]:
             or typeface.get("font_file_distributed") is not False
             or not (root / "FONT-COPYRIGHT").is_file()):
         raise ValueError("OCR fixture typeface provenance and notice are incomplete")
+    notice_digest = hashlib.sha256((root / "FONT-COPYRIGHT").read_bytes()).hexdigest()
+    if notice_digest != typeface.get("notice_sha256"):
+        raise ValueError("OCR fixture typeface notice hash mismatch")
     cases = manifest.get("cases")
     if not isinstance(cases, list) or not cases:
         raise ValueError("OCR reference fixture manifest contains no cases")

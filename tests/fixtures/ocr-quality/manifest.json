@@ -41,6 +41,7 @@
     "source": "Debian fonts-dejavu-core system font package",
     "license": "Bitstream Vera License; see FONT-COPYRIGHT",
     "font_file_distributed": false,
-    "fixture_output_license": "CC0-1.0"
+    "fixture_output_license": "CC0-1.0",
+    "notice_sha256": "e81d9dced49fea2a7d576cbea283873de58563c5d488f954deb282843c3ea79c"
   }
 }
