@@ -10,6 +10,7 @@ on:
       - 'packaging/ocr_quality.py'
       - 'packaging/offline_matrix.py'
       - 'packaging/build_ocr_pack.py'
+      - 'packaging/ocr-language-models.json'
       - 'packaging/pandoc_engine.py'
       - 'packaging/portable.py'
       - 'packaging/dependency_notices.py'
@@ -133,7 +134,7 @@ jobs:
           restore-keys: |
             document-offline-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock') }}-release-
 
-      - name: Build pinned private Tesseract and English, German and French data
+      - name: Build pinned private Tesseract and English, German, French, Italian and Spanish data
         run: |
           export OCR_PACK="$RUNNER_TEMP/document-ocr-pack/engines/tesseract"
           if [[ "$RUNNER_OS" == Linux ]]; then
@@ -147,6 +148,8 @@ jobs:
           echo "DOCUMENT_OCR_ENGLISH_SHA256=$DOCUMENT_OCR_ENGLISH_SHA256" >> "$GITHUB_ENV"
           echo "DOCUMENT_OCR_GERMAN_SHA256=$DOCUMENT_OCR_GERMAN_SHA256" >> "$GITHUB_ENV"
           echo "DOCUMENT_OCR_FRENCH_SHA256=$DOCUMENT_OCR_FRENCH_SHA256" >> "$GITHUB_ENV"
+          echo "DOCUMENT_OCR_ITALIAN_SHA256=$DOCUMENT_OCR_ITALIAN_SHA256" >> "$GITHUB_ENV"
+          echo "DOCUMENT_OCR_SPANISH_SHA256=$DOCUMENT_OCR_SPANISH_SHA256" >> "$GITHUB_ENV"
           echo "DOCUMENT_OCR_LIBRARIES_SHA256=$DOCUMENT_OCR_LIBRARIES_SHA256" >> "$GITHUB_ENV"
 
       - name: Acquire and verify pinned Pandoc 3.14 and corresponding source

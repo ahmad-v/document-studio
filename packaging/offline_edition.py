@@ -303,11 +303,11 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
         collect(R, bundle, target, binary, features=("ocr",))
         copy_pack_files(pandoc_pack, bundle)
         (bundle / "PAYLOAD_STATUS.txt").write_text(
-            "Unsigned internal offline development edition. Includes pinned private Tesseract English, German and French OCR and Pandoc 3.14 engine packs with notices and provenance. Not an installer or release package.\n",
+            "Unsigned internal offline development edition. Includes pinned private Tesseract English, German, French, Italian and Spanish OCR and Pandoc 3.14 engine packs with notices and provenance. Not an installer or release package.\n",
             encoding="utf-8",
         )
         (bundle / "OFFLINE_EDITION.txt").write_text(
-            "Unsigned internal development edition. Includes the verified private Tesseract English, German and French OCR pack and Pandoc 3.14 structural conversion engine.\n"
+            "Unsigned internal development edition. Includes the verified private Tesseract English, German, French, Italian and Spanish OCR pack and Pandoc 3.14 structural conversion engine.\n"
             "OCR is experimental and its accuracy is not broadly validated. Pandoc conversion is structural, not layout-preserving; it does not render PDF.\n",
             encoding="utf-8",
         )
@@ -369,7 +369,7 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
             "target": target,
             "edition": "unsigned-offline-engines-development",
             "pandoc_version": "3.14",
-            "ocr_engine": "Tesseract; English, German and French tessdata_fast models",
+            "ocr_engine": "Tesseract; English, German, French, Italian and Spanish tessdata_fast models",
             "archive_sha256": digest,
             "archive_bytes": final_archive.stat().st_size,
             "engine_overlay": {
@@ -383,7 +383,7 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
             "installed_app_lifecycle": lifecycle,
             "ocr_quality_reference": {
                 **installed_smoke,
-                "dataset": "seven synthetic, hash-pinned English, German and French text images; includes one measured French baseline limitation and one post-diagnostic regression fixture",
+                "dataset": "nine synthetic, hash-pinned English, German, French, Italian and Spanish text images; includes one measured French baseline limitation and one post-diagnostic regression fixture",
                 "dataset_license": "CC0-1.0",
                 "normalization": "Unicode NFC, case-fold, collapsed whitespace; punctuation retained",
                 "scope": "controlled synthetic regression fixtures; not a broad OCR accuracy estimate",

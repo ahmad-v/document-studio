@@ -23,13 +23,22 @@ class OcrQualityTests(unittest.TestCase):
     def test_checked_in_synthetic_fixture_manifest_is_cc0_and_hash_pinned(self):
         root = Path(__file__).parents[1] / "tests/fixtures/ocr-quality"
         cases = load_cases(root)
-        self.assertEqual(len(cases), 7)
+        self.assertEqual(len(cases), 9)
         self.assertEqual(
             {case["language"] for case in cases},
-            {"eng", "deu", "fra"},
+            {"eng", "deu", "fra", "ita", "spa"},
         )
         regression_cases = [case for case in cases if case.get("evaluation_role") != "measured_baseline"]
         self.assertTrue(all(case["max_wer"] == 0.0 and case["max_cer"] == 0.0 for case in regression_cases))
+        for language, filename in (("ita", "reference-08-it.png"), ("spa", "reference-09-es.png")):
+            case = next(case for case in cases if case["file"] == filename)
+            self.assertEqual(case["language"], language)
+            self.assertIs(case["independent_accuracy_evidence"], False)
+            self.assertEqual(case["evaluation_role"], "synthetic_regression")
+            local = case["local_smoke_observation"]
+            self.assertEqual(local["wer"], 0.0)
+            self.assertEqual(local["cer"], 0.0)
+            self.assertIn("not independent accuracy evidence", local["scope"])
 
     def test_rejects_unbundled_fixture_language(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -39,7 +48,7 @@ class OcrQualityTests(unittest.TestCase):
             fixture_root = root / "source"
             manifest_path = fixture_root / "manifest.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            manifest["cases"][0]["language"] = "ita"
+            manifest["cases"][0]["language"] = "por"
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "unavailable language"):
                 load_cases(fixture_root)
@@ -104,7 +113,7 @@ class OcrQualityTests(unittest.TestCase):
             shutil.copytree(source, root)
             notice = root / "FONT-COPYRIGHT"
             notice.write_bytes(notice.read_bytes().replace(b"\n", b"\r\n"))
-            self.assertEqual(len(load_cases(root)), 7)
+            self.assertEqual(len(load_cases(root)), 9)
 
 
 if __name__ == "__main__":

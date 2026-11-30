@@ -29,7 +29,7 @@ class PortableOcrStagingTests(unittest.TestCase):
         engine_hash = write(pack / engine, b"native engine fixture")
         model_bytes = {
             language: (language + " model fixture").encode()
-            for language in ("eng", "deu", "fra")
+            for language in ("eng", "deu", "fra", "ita", "spa")
         }
         model_hashes = {
             language: write(pack / f"tessdata/{language}.traineddata", contents)
@@ -93,6 +93,8 @@ class PortableOcrStagingTests(unittest.TestCase):
             self.assertTrue((staged / "tessdata/eng.traineddata").is_file())
             self.assertTrue((staged / "tessdata/deu.traineddata").is_file())
             self.assertTrue((staged / "tessdata/fra.traineddata").is_file())
+            self.assertTrue((staged / "tessdata/ita.traineddata").is_file())
+            self.assertTrue((staged / "tessdata/spa.traineddata").is_file())
             check_binary.assert_called_once_with(pack / "tesseract.exe", "x86_64-pc-windows-msvc")
 
     def test_macos_static_pack_stages_native_executable(self):

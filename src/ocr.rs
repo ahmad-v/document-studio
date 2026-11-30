@@ -58,9 +58,9 @@ fn parse_options(
             Error::input("OCR options must be JSON, for example {\"language\":\"deu\"}")
         })?
     };
-    if !matches!(options.language.as_str(), "eng" | "deu" | "fra") {
+    if !matches!(options.language.as_str(), "eng" | "deu" | "fra" | "ita" | "spa") {
         return Err(Error::input(
-            "OCR language must be one of the bundled models: eng, deu or fra",
+            "OCR language must be one of the bundled models: eng, deu, fra, ita or spa",
         ));
     }
     let pages = match (page_count, options.pages) {
@@ -394,6 +394,8 @@ fn language_model(language: &str) -> Result<(&'static str, Option<&'static str>)
         )),
         "deu" => Ok(("deu.traineddata", option_env!("DOCUMENT_OCR_GERMAN_SHA256"))),
         "fra" => Ok(("fra.traineddata", option_env!("DOCUMENT_OCR_FRENCH_SHA256"))),
+        "ita" => Ok(("ita.traineddata", option_env!("DOCUMENT_OCR_ITALIAN_SHA256"))),
+        "spa" => Ok(("spa.traineddata", option_env!("DOCUMENT_OCR_SPANISH_SHA256"))),
         _ => Err(Error::input("OCR language is not available in this build")),
     }
 }
@@ -739,8 +741,15 @@ mod tests {
             parse_options(r#"{"language":"deu"}"#, None).unwrap(),
             ("deu".into(), None)
         );
+        assert_eq!(
+            parse_options(r#"{"language":"ita"}"#, None).unwrap(),
+            ("ita".into(), None)
+        );
+        assert_eq!(
+            parse_options(r#"{"language":"spa"}"#, None).unwrap(),
+            ("spa".into(), None)
+        );
         for parameter in [
-            r#"{"language":"ita"}"#,
             r#"{"language":"eng+fra"}"#,
             r#"{"language":"../eng"}"#,
             r#"{"pages":[1]}"#,

@@ -98,6 +98,48 @@
         "background": "white",
         "foreground": "black"
       }
+    },
+    {
+      "file": "reference-08-it.png",
+      "language": "ita",
+      "reference": "L'unità italiana è pronta.",
+      "license": "Synthetic pixel image and reference text dedicated to CC0-1.0; DejaVu Sans output, see fixture FONT-COPYRIGHT.",
+      "sha256": "ef8c4b29d5d8f7a8e860f630cb8d907630473a2560c956afbbfdec0ac1dfa759",
+      "max_wer": 0.0,
+      "max_cer": 0.0,
+      "evaluation_role": "synthetic_regression",
+      "independent_accuracy_evidence": false,
+      "local_smoke_observation": {
+        "engine": "Tesseract 5.5.0 / Leptonica 1.84.1",
+        "engine_binary_sha256": "74b76a5b994adcc18be362bf64ed5118082b2401d5d9a35242e92fc4c62e2b4b",
+        "model_sha256": "b8f89e1e785118dac4d51ae042c029a64edb5c3ee42ef73027a6d412748d8827",
+        "observed_output": "L'unità italiana è pronta.",
+        "wer": 0.0,
+        "cer": 0.0,
+        "scope": "local model smoke only; not independent accuracy evidence"
+      },
+      "rendering": {"width_px": 1200, "height_px": 170, "font": "DejaVu Sans", "font_size_px": 38, "mode": "8-bit grayscale", "background": "white", "foreground": "black"}
+    },
+    {
+      "file": "reference-09-es.png",
+      "language": "spa",
+      "reference": "El rápido niño bebió café.",
+      "license": "Synthetic pixel image and reference text dedicated to CC0-1.0; DejaVu Sans output, see fixture FONT-COPYRIGHT.",
+      "sha256": "60d15c9adeabc5ca930653d6adf077a029ef39f0c3b287745f2e1cf8a4886a35",
+      "max_wer": 0.0,
+      "max_cer": 0.0,
+      "evaluation_role": "synthetic_regression",
+      "independent_accuracy_evidence": false,
+      "local_smoke_observation": {
+        "engine": "Tesseract 5.5.0 / Leptonica 1.84.1",
+        "engine_binary_sha256": "74b76a5b994adcc18be362bf64ed5118082b2401d5d9a35242e92fc4c62e2b4b",
+        "model_sha256": "6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464",
+        "observed_output": "El rápido niño bebió café.",
+        "wer": 0.0,
+        "cer": 0.0,
+        "scope": "local model smoke only; not independent accuracy evidence"
+      },
+      "rendering": {"width_px": 1200, "height_px": 170, "font": "DejaVu Sans", "font_size_px": 38, "mode": "8-bit grayscale", "background": "white", "foreground": "black"}
     }
   ],
   "typeface": {

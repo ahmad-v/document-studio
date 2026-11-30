@@ -41,7 +41,7 @@ def stage_ocr(source, bundle, target):
 
     windows = "windows" in target
     executable_name = "tesseract.exe" if windows else "tesseract"
-    languages = ("eng", "deu", "fra")
+    languages = ("eng", "deu", "fra", "ita", "spa")
     model_files = {f"{language}.traineddata" for language in languages}
     required_files = (
         executable_name, "libraries.json", "model-provenance.json",
@@ -85,7 +85,7 @@ def stage_ocr(source, bundle, target):
         or not isinstance(records, dict)
         or set(records) != set(languages)
     ):
-        raise ValueError("OCR pack must contain the reviewed English, German and French models")
+        raise ValueError("OCR pack must contain the reviewed English, German, French, Italian and Spanish models")
     for language in languages:
         record = records[language]
         if (
@@ -190,7 +190,7 @@ def verify_extracted_ocr_pack(application, target):
         raise SystemExit("Extracted OCR language manifest SHA-256 mismatch")
     manifest = json.loads(manifest_bytes)
     records = manifest.get("models")
-    if manifest.get("schema_version") != 1 or not isinstance(records, dict) or set(records) != {"eng", "deu", "fra"}:
+    if manifest.get("schema_version") != 1 or not isinstance(records, dict) or set(records) != {"eng", "deu", "fra", "ita", "spa"}:
         raise SystemExit("Extracted OCR language manifest is incomplete")
     for language, record in records.items():
         model_path = tessdata / f"{language}.traineddata"
@@ -320,7 +320,7 @@ def smoke_ocr(command, directory, target, evaluate_quality=False):
     result = offline_cli([command, "--cli", "ocr-png", fixture], "ocr-png")
     if result["preview"].strip() != "LOCAL DOCUMENT OCR":
         raise SystemExit("Packaged OCR did not recognize the reference text")
-    for language in ("deu", "fra"):
+    for language in ("deu", "fra", "ita", "spa"):
         selected = offline_cli(
             [command, "--cli", "ocr-png", fixture, "", json.dumps({"language": language})],
             f"ocr-language-{language}",
@@ -451,7 +451,7 @@ def main():
         collect(R, bundle, args.target, args.binary, features=("ocr",) if args.ocr_pack else ())
         (bundle / "PAYLOAD_STATUS.txt").write_text(
             "Unsigned portable development build. Launch the application in this directory.\n"
-            + ("Includes private Tesseract OCR and English, German and French data. Platform libraries may be required.\n"
+            + ("Includes private Tesseract OCR and English, German, French, Italian and Spanish data. Platform libraries may be required.\n"
                if args.ocr_pack else
                "This bundle contains no private OCR engine. Platform libraries may be required.\n"),
             encoding="utf-8",
@@ -549,7 +549,7 @@ def main():
                     "compressed_bytes": overlay.stat().st_size,
                     **install_report,
                 },
-                "reference_dataset": "seven synthetic English, German and French text images; includes one measured baseline limitation and one post-diagnostic regression fixture",
+                "reference_dataset": "nine synthetic English, German, French, Italian and Spanish text images; includes one measured French baseline limitation and one post-diagnostic regression fixture",
                 "reference_license": "CC0-1.0; DejaVu Sans rasterization provenance in fixture FONT-COPYRIGHT",
                 "normalization": "Unicode NFC, case-fold, collapsed whitespace; punctuation retained",
                 "measurements": quality,

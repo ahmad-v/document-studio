@@ -50,11 +50,11 @@ pub const OPERATIONS:&[Operation]=&[
  Operation{id:"pdf-delete-pages",label:"Delete PDF pages",hint:"Enter one or more unique 1-based page numbers separated by commas. Preserves the remaining page order. Choose a new .pdf output. This is not sanitization."},
  Operation{id:"pdf-merge",label:"Merge PDFs",hint:"Input first PDF; parameter second PDF path. New .pdf output. Experimental page-only merge."},
  #[cfg(feature="ocr")]
- Operation{id:"ocr-png",label:"Experimental PNG OCR",hint:r#"Recognize text with the private English, German or French OCR pack. Optional new .txt output. Parameter JSON selects a bundled language, for example {"language":"deu"}; blank selects English."#},
+ Operation{id:"ocr-png",label:"Experimental PNG OCR",hint:r#"Recognize text with the private English, German, French, Italian or Spanish OCR pack. Optional new .txt output. Parameter JSON selects a bundled language, for example {"language":"ita"}; blank selects English."#},
  #[cfg(feature="ocr")]
- Operation{id:"ocr-png-pdf",label:"Searchable PDF from PNG",hint:r#"Create a new one-page searchable PDF. Parameter JSON may select {"language":"fra"}; bundled languages are eng, deu and fra."#},
+ Operation{id:"ocr-png-pdf",label:"Searchable PDF from PNG",hint:r#"Create a new one-page searchable PDF. Parameter JSON may select {"language":"fra"}; bundled languages are eng, deu, fra, ita and spa."#},
  #[cfg(feature="ocr")]
- Operation{id:"ocr-pdf",label:"Create searchable PDF copy",hint:r#"Render and OCR 1–20 PDF pages with the private English, German or French OCR packs. JSON may select pages and language, for example {"pages":[2,4],"language":"deu"}; blank selects all pages in English. Creates a new raster-page PDF with a searchable text layer; annotations, forms, bookmarks and document metadata are not retained."#}];
+ Operation{id:"ocr-pdf",label:"Create searchable PDF copy",hint:r#"Render and OCR 1–20 PDF pages with the private English, German, French, Italian or Spanish OCR packs. JSON may select pages and language, for example {"pages":[2,4],"language":"spa"}; blank selects all pages in English. Creates a new raster-page PDF with a searchable text layer; annotations, forms, bookmarks and document metadata are not retained."#}];
 fn err(e: impl std::fmt::Display) -> Error {
     Error::input(e.to_string())
 }
@@ -587,7 +587,7 @@ pub fn handle(r: Request, j: Job) -> Result<Outcome> {
                 write_bytes(&r.output, recognized.as_bytes())?;
                 written = Some(r.output);
             }
-            warnings.push("Experimental OCR. The selected English, German or French model's output should be checked against the original.".into());
+            warnings.push("Experimental OCR. The selected English, German, French, Italian or Spanish model's output should be checked against the original.".into());
             recognized.chars().take(24000).collect()
         }
         #[cfg(feature = "ocr")]

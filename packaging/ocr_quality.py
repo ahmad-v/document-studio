@@ -70,7 +70,7 @@ def assess_case(case: dict[str, object], observed: str) -> dict[str, object]:
         )
         return measured
 
-    if role not in {"regression_acceptance", "post_diagnostic_regression"}:
+    if role not in {"regression_acceptance", "post_diagnostic_regression", "synthetic_regression"}:
         raise ValueError(f"Unknown OCR fixture evaluation role: {role}")
     if measured["wer"] > case["max_wer"] or measured["cer"] > case["max_cer"]:
         raise ValueError(
@@ -78,11 +78,11 @@ def assess_case(case: dict[str, object], observed: str) -> dict[str, object]:
             f"WER={measured['wer']:.4f}, CER={measured['cer']:.4f}; "
             f"reference={str(case['reference'])!r}, output={observed.strip()!r}"
         )
-    measured["quality_interpretation"] = (
-        "post-diagnostic synthetic regression; not independent quality evidence"
-        if role == "post_diagnostic_regression"
-        else "synthetic regression threshold passed; not broad accuracy evidence"
-    )
+    measured["quality_interpretation"] = {
+        "post_diagnostic_regression": "post-diagnostic synthetic regression; not independent quality evidence",
+        "synthetic_regression": "synthetic multilingual regression; not independent quality evidence",
+        "regression_acceptance": "synthetic regression threshold passed; not broad accuracy evidence",
+    }[role]
     return measured
 
 
@@ -122,7 +122,7 @@ def load_cases(root: Path) -> list[dict[str, object]]:
         if digest != case.get("sha256"):
             raise ValueError(f"OCR reference fixture hash mismatch: {name}")
         language = case.get("language")
-        if language not in {"eng", "deu", "fra"}:
+        if language not in {"eng", "deu", "fra", "ita", "spa"}:
             raise ValueError(f"OCR fixture has an unavailable language: {name}")
         role = case.get("evaluation_role", "regression_acceptance")
         if role == "measured_baseline":
@@ -134,7 +134,7 @@ def load_cases(root: Path) -> list[dict[str, object]]:
                 raise ValueError(f"OCR measured baseline WER record is inconsistent: {name}")
             if not math.isclose(float(baseline.get("cer", -1)), float(recorded["cer"]), abs_tol=1e-12):
                 raise ValueError(f"OCR measured baseline CER record is inconsistent: {name}")
-        elif role == "post_diagnostic_regression":
+        elif role in {"post_diagnostic_regression", "synthetic_regression"}:
             if case.get("independent_accuracy_evidence") is not False:
                 raise ValueError(f"Post-diagnostic OCR fixture must not claim independent evidence: {name}")
         elif role != "regression_acceptance":

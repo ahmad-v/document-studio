@@ -173,7 +173,7 @@ def load_language_model_pins() -> dict:
         or manifest.get("license_sha256") != TESSDATA_LICENSE_SHA256
         or manifest.get("license_scope")
         != "The pinned tessdata_fast README states all data in the repository are licensed under Apache-2.0; LICENSE grants reproduction and distribution in section 2."
-        or set(manifest.get("models", {})) != {"eng", "deu", "fra"}
+        or set(manifest.get("models", {})) != {"eng", "deu", "fra", "ita", "spa"}
     ):
         raise RuntimeError("Unsupported or incomplete official OCR language-model provenance")
     if manifest.get("license_readme_sha256") != "5196105c05ef1eb4b690878ab01629f8638e4eb96202787cde345ec5bb1031a5":
@@ -185,6 +185,7 @@ def load_language_model_pins() -> dict:
             or not isinstance(model.get("name"), str)
             or not isinstance(model.get("bytes"), int)
             or not re.fullmatch(r"[0-9a-f]{40}", model.get("git_blob_sha1", ""))
+            or not re.fullmatch(r"[0-9a-f]{64}", model.get("sha256", ""))
         ):
             raise RuntimeError(f"Invalid pinned tessdata_fast record for {language}")
     return manifest
@@ -228,6 +229,8 @@ def main() -> None:
                 record["bytes"],
                 8 * 1024 * 1024,
             )
+            if model_hashes[language] != record["sha256"]:
+                raise RuntimeError(f"SHA-256 mismatch for pinned {language} language data")
         if model_hashes["eng"] != TESSDATA_SHA256:
             raise RuntimeError("English tessdata SHA-256 differs from the established pin")
         download(
@@ -382,6 +385,8 @@ def main() -> None:
             f"DOCUMENT_OCR_ENGLISH_SHA256={model_sha}",
             f"DOCUMENT_OCR_GERMAN_SHA256={model_hashes['deu']}",
             f"DOCUMENT_OCR_FRENCH_SHA256={model_hashes['fra']}",
+            f"DOCUMENT_OCR_ITALIAN_SHA256={model_hashes['ita']}",
+            f"DOCUMENT_OCR_SPANISH_SHA256={model_hashes['spa']}",
         ]
         if triplet is None:
             subprocess.run([
