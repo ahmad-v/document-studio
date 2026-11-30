@@ -335,7 +335,7 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
             },
             "ocr_quality_reference": {
                 **installed_smoke,
-                "dataset": "six synthetic, hash-pinned English, German and French text images",
+                "dataset": "seven synthetic, hash-pinned English, German and French text images; includes one measured French baseline limitation and one post-diagnostic regression fixture",
                 "dataset_license": "CC0-1.0",
                 "normalization": "Unicode NFC, case-fold, collapsed whitespace; punctuation retained",
                 "scope": "controlled synthetic regression fixtures; not a broad OCR accuracy estimate",

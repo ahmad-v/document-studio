@@ -14,7 +14,7 @@ from pathlib import Path
 
 from dependency_notices import collect
 from offline_engine_overlay import create_overlay, install_overlay
-from ocr_quality import load_cases, score as score_ocr
+from ocr_quality import assess_case, load_cases
 from package import CFG, R, TARGETS, check_binary, payload, validate_host
 
 OCR_PACK_TARGETS = frozenset({
@@ -343,21 +343,22 @@ def smoke_ocr(command, directory, target, evaluate_quality=False):
                 ],
                 f"ocr-reference-{case['file']}",
             )["preview"]
-            measured = score_ocr(str(case["reference"]), str(observed))
+            try:
+                measured = assess_case(case, str(observed))
+            except ValueError as error:
+                raise SystemExit(str(error)) from error
             measured.update({
                 "fixture": str(case["file"]),
                 "language": str(case["language"]),
+                "evaluation_role": str(case.get("evaluation_role", "regression_acceptance")),
                 "fixture_sha256": case["sha256"],
                 "reference_license": case["license"],
-                "maximum_accepted_wer": case["max_wer"],
-                "maximum_accepted_cer": case["max_cer"],
             })
-            if measured["wer"] > case["max_wer"] or measured["cer"] > case["max_cer"]:
-                raise SystemExit(
-                    f"Packaged OCR reference regression for {case['file']}: "
-                    f"WER={measured['wer']:.4f}, CER={measured['cer']:.4f}; "
-                    f"reference={str(case['reference'])!r}, output={observed.strip()!r}"
-                )
+            if "max_wer" in case:
+                measured["maximum_accepted_wer"] = case["max_wer"]
+                measured["maximum_accepted_cer"] = case["max_cer"]
+            if "recorded_measurement" in case:
+                measured["recorded_measurement"] = case["recorded_measurement"]
             quality.append(measured)
 
     source_pdf = R / "tests/fixtures/two-pages.pdf"
@@ -548,7 +549,7 @@ def main():
                     "compressed_bytes": overlay.stat().st_size,
                     **install_report,
                 },
-                "reference_dataset": "six synthetic English, German and French text images",
+                "reference_dataset": "seven synthetic English, German and French text images; includes one measured baseline limitation and one post-diagnostic regression fixture",
                 "reference_license": "CC0-1.0; DejaVu Sans rasterization provenance in fixture FONT-COPYRIGHT",
                 "normalization": "Unicode NFC, case-fold, collapsed whitespace; punctuation retained",
                 "measurements": quality,
