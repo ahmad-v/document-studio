@@ -442,7 +442,11 @@ def main():
                 args.target,
                 evaluate_quality=True,
             )
-            provenance = json.loads((model_path.parent / "model-provenance.json").read_text(encoding="utf-8"))
+            # The report describes the separately installed expansion pack.
+            # `model_path` belongs to the extracted portable preview; reading
+            # provenance there would not verify the app-relative overlay.
+            installed_provenance = installed / "engines/tesseract/model-provenance.json"
+            provenance = json.loads(installed_provenance.read_text(encoding="utf-8"))
         else:
             overlay = None
             install_report = None

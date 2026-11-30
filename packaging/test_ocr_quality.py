@@ -1,5 +1,6 @@
 import hashlib
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -48,6 +49,15 @@ class OcrQualityTests(unittest.TestCase):
             }), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "hash mismatch"):
                 load_cases(root)
+
+    def test_font_notice_hash_is_stable_across_windows_line_endings(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "ocr-quality"
+            source = Path(__file__).parents[1] / "tests/fixtures/ocr-quality"
+            shutil.copytree(source, root)
+            notice = root / "FONT-COPYRIGHT"
+            notice.write_bytes(notice.read_bytes().replace(b"\n", b"\r\n"))
+            self.assertEqual(len(load_cases(root)), 4)
 
 
 if __name__ == "__main__":

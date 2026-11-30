@@ -59,7 +59,10 @@ def load_cases(root: Path) -> list[dict[str, object]]:
             or typeface.get("font_file_distributed") is not False
             or not (root / "FONT-COPYRIGHT").is_file()):
         raise ValueError("OCR fixture typeface provenance and notice are incomplete")
-    notice_digest = hashlib.sha256((root / "FONT-COPYRIGHT").read_bytes()).hexdigest()
+    # Windows checkouts may normalize this text notice to CRLF. Hash its
+    # canonical LF representation so the license evidence is checkout-safe.
+    notice_bytes = (root / "FONT-COPYRIGHT").read_bytes().replace(b"\r\n", b"\n")
+    notice_digest = hashlib.sha256(notice_bytes).hexdigest()
     if notice_digest != typeface.get("notice_sha256"):
         raise ValueError("OCR fixture typeface notice hash mismatch")
     cases = manifest.get("cases")
