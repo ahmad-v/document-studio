@@ -58,7 +58,10 @@ fn parse_options(
             Error::input("OCR options must be JSON, for example {\"language\":\"deu\"}")
         })?
     };
-    if !matches!(options.language.as_str(), "eng" | "deu" | "fra" | "ita" | "spa") {
+    if !matches!(
+        options.language.as_str(),
+        "eng" | "deu" | "fra" | "ita" | "spa"
+    ) {
         return Err(Error::input(
             "OCR language must be one of the bundled models: eng, deu, fra, ita or spa",
         ));
@@ -394,8 +397,14 @@ fn language_model(language: &str) -> Result<(&'static str, Option<&'static str>)
         )),
         "deu" => Ok(("deu.traineddata", option_env!("DOCUMENT_OCR_GERMAN_SHA256"))),
         "fra" => Ok(("fra.traineddata", option_env!("DOCUMENT_OCR_FRENCH_SHA256"))),
-        "ita" => Ok(("ita.traineddata", option_env!("DOCUMENT_OCR_ITALIAN_SHA256"))),
-        "spa" => Ok(("spa.traineddata", option_env!("DOCUMENT_OCR_SPANISH_SHA256"))),
+        "ita" => Ok((
+            "ita.traineddata",
+            option_env!("DOCUMENT_OCR_ITALIAN_SHA256"),
+        )),
+        "spa" => Ok((
+            "spa.traineddata",
+            option_env!("DOCUMENT_OCR_SPANISH_SHA256"),
+        )),
         _ => Err(Error::input("OCR language is not available in this build")),
     }
 }
