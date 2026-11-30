@@ -21,6 +21,7 @@ from package import CFG, TARGETS, check_binary
 
 SCHEMA_VERSION = 1
 MAX_PACK_BYTES = 2 * 1024 * 1024 * 1024
+MAX_PACK_FILES = 20_000
 
 
 def sha256(path: Path) -> str:
@@ -99,10 +100,28 @@ def _validate_member(name: str) -> PurePosixPath:
     return path
 
 
+def _validate_pack_entries(infos: list[zipfile.ZipInfo]) -> int:
+    if len(infos) > MAX_PACK_FILES:
+        raise ValueError("Offline engine pack contains too many files")
+    expanded = 0
+    for info in infos:
+        size = info.file_size
+        if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+            raise ValueError("Offline engine pack contains an invalid member size")
+        expanded += size
+        if expanded > MAX_PACK_BYTES:
+            raise ValueError("Offline engine pack exceeds the expanded-size limit")
+    return expanded
+
+
 def install_overlay(archive_path: Path, app_dir: Path, target: str) -> dict[str, object]:
     """Install a pack without overwriting existing payload or writing outside app_dir."""
     if target not in TARGETS:
         raise ValueError("Unsupported native application target")
+    if archive_path.is_symlink() or not archive_path.is_file():
+        raise ValueError("Offline engine pack must be a regular file")
+    if archive_path.stat().st_size > MAX_PACK_BYTES:
+        raise ValueError("Offline engine pack exceeds the compressed-size limit")
     app_dir = app_dir.resolve(strict=True)
     app_name = CFG["name"] + (".exe" if "windows" in target else "")
     app = app_dir / app_name
@@ -122,12 +141,14 @@ def install_overlay(archive_path: Path, app_dir: Path, target: str) -> dict[str,
         raise ValueError("Target application must already have a regular third-party notices directory")
 
     with zipfile.ZipFile(archive_path) as pack:
+        infos = pack.infolist()
+        _validate_pack_entries(infos)
         if pack.testzip() is not None:
             raise ValueError("Offline engine pack ZIP integrity check failed")
-        names = pack.namelist()
+        names = [info.filename for info in infos]
         if len(names) != len(set(names)):
             raise ValueError("Offline engine pack contains duplicate paths")
-        for info in pack.infolist():
+        for info in infos:
             _validate_member(info.filename)
             mode = info.external_attr >> 16
             if stat.S_IFMT(mode) not in (0, stat.S_IFREG):
@@ -147,10 +168,7 @@ def install_overlay(archive_path: Path, app_dir: Path, target: str) -> dict[str,
         records = manifest.get("files")
         if not isinstance(records, dict) or set(names) != set(records) | {"OFFLINE_ENGINE_PACK.json"}:
             raise ValueError("Offline engine pack file list does not match its manifest")
-        expanded = sum(info.file_size for info in pack.infolist())
-        if expanded > MAX_PACK_BYTES:
-            raise ValueError("Offline engine pack exceeds the expanded-size limit")
-        members = {info.filename: info for info in pack.infolist()}
+        members = {info.filename: info for info in infos}
         for name, record in records.items():
             _validate_member(name)
             if not isinstance(record, dict):

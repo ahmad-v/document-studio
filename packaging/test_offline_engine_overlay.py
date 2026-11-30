@@ -20,6 +20,16 @@ def elf_fixture() -> bytes:
 
 
 class OfflineEngineOverlayTests(unittest.TestCase):
+    def test_archive_member_budgets_are_checked_before_crc_reads(self):
+        from types import SimpleNamespace
+        from offline_engine_overlay import MAX_PACK_BYTES, _validate_pack_entries
+
+        with self.assertRaisesRegex(ValueError, "expanded-size"):
+            _validate_pack_entries([SimpleNamespace(file_size=MAX_PACK_BYTES + 1)])
+        with self.assertRaisesRegex(ValueError, "too many files"):
+            _validate_pack_entries([SimpleNamespace(file_size=0)] * 20_001)
+        self.assertEqual(_validate_pack_entries([SimpleNamespace(file_size=3)]), 3)
+
     def make_bundle(self, root: Path) -> Path:
         bundle = root / "bundle"
         (bundle / "engines/pandoc/bin").mkdir(parents=True)
