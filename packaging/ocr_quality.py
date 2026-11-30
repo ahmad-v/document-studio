@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import unicodedata
 from pathlib import Path
 
@@ -48,6 +49,43 @@ def score(reference: str, observed: str) -> dict[str, object]:
     }
 
 
+def assess_case(case: dict[str, object], observed: str) -> dict[str, object]:
+    """Score a fixture while keeping historical measurements out of acceptance gates."""
+    measured = score(str(case["reference"]), observed)
+    role = case.get("evaluation_role", "regression_acceptance")
+    measured["evaluation_role"] = role
+
+    if role == "measured_baseline":
+        baseline = case["recorded_measurement"]
+        if measured["normalized_output"] != normalize(str(baseline["observed_output"])):
+            raise ValueError(
+                f"Recorded OCR baseline output changed for {case['file']}; re-evaluate it explicitly"
+            )
+        if not math.isclose(float(measured["wer"]), float(baseline["wer"]), abs_tol=1e-12):
+            raise ValueError(f"Recorded OCR baseline WER changed for {case['file']}")
+        if not math.isclose(float(measured["cer"]), float(baseline["cer"]), abs_tol=1e-12):
+            raise ValueError(f"Recorded OCR baseline CER changed for {case['file']}")
+        measured["quality_interpretation"] = (
+            "reproduced measured limitation; not accuracy acceptance"
+        )
+        return measured
+
+    if role not in {"regression_acceptance", "post_diagnostic_regression", "synthetic_regression"}:
+        raise ValueError(f"Unknown OCR fixture evaluation role: {role}")
+    if measured["wer"] > case["max_wer"] or measured["cer"] > case["max_cer"]:
+        raise ValueError(
+            f"OCR reference regression for {case['file']}: "
+            f"WER={measured['wer']:.4f}, CER={measured['cer']:.4f}; "
+            f"reference={str(case['reference'])!r}, output={observed.strip()!r}"
+        )
+    measured["quality_interpretation"] = {
+        "post_diagnostic_regression": "post-diagnostic synthetic regression; not independent quality evidence",
+        "synthetic_regression": "synthetic multilingual regression; not independent quality evidence",
+        "regression_acceptance": "synthetic regression threshold passed; not broad accuracy evidence",
+    }[role]
+    return measured
+
+
 def load_cases(root: Path) -> list[dict[str, object]]:
     """Load only hash-pinned, relative-path synthetic reference fixtures."""
     manifest_path = root / "manifest.json"
@@ -83,5 +121,23 @@ def load_cases(root: Path) -> list[dict[str, object]]:
         digest = hashlib.sha256(image.read_bytes()).hexdigest()
         if digest != case.get("sha256"):
             raise ValueError(f"OCR reference fixture hash mismatch: {name}")
+        language = case.get("language")
+        if language not in {"eng", "deu", "fra", "ita", "spa"}:
+            raise ValueError(f"OCR fixture has an unavailable language: {name}")
+        role = case.get("evaluation_role", "regression_acceptance")
+        if role == "measured_baseline":
+            baseline = case.get("recorded_measurement")
+            if not isinstance(baseline, dict):
+                raise ValueError(f"OCR measured baseline is missing its measurement record: {name}")
+            recorded = score(str(case["reference"]), str(baseline.get("observed_output", "")))
+            if not math.isclose(float(baseline.get("wer", -1)), float(recorded["wer"]), abs_tol=1e-12):
+                raise ValueError(f"OCR measured baseline WER record is inconsistent: {name}")
+            if not math.isclose(float(baseline.get("cer", -1)), float(recorded["cer"]), abs_tol=1e-12):
+                raise ValueError(f"OCR measured baseline CER record is inconsistent: {name}")
+        elif role in {"post_diagnostic_regression", "synthetic_regression"}:
+            if case.get("independent_accuracy_evidence") is not False:
+                raise ValueError(f"Post-diagnostic OCR fixture must not claim independent evidence: {name}")
+        elif role != "regression_acceptance":
+            raise ValueError(f"Unknown OCR fixture evaluation role: {role}")
         result.append({**case, "path": image})
     return result

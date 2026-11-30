@@ -27,36 +27,67 @@ const MAX_PAGE_SELECTION_BYTES: usize = 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PdfPageSelection {
-    pages: Vec<usize>,
+struct OcrOptions {
+    #[serde(default)]
+    pages: Option<Vec<usize>>,
+    #[serde(default = "default_ocr_language")]
+    language: String,
 }
 
-fn selected_pdf_pages(parameter: &str, page_count: usize) -> Result<Vec<usize>> {
+fn default_ocr_language() -> String {
+    "eng".into()
+}
+
+fn parse_options(
+    parameter: &str,
+    page_count: Option<usize>,
+) -> Result<(String, Option<Vec<usize>>)> {
     if parameter.len() > MAX_PAGE_SELECTION_BYTES {
         return Err(Error::new(
             ErrorKind::Limit,
-            "OCR page selection is limited to 1 KiB",
+            "OCR options are limited to 1 KiB",
         ));
     }
-    if parameter.trim().is_empty() {
-        return Ok((0..page_count).collect());
-    }
-    let selection: PdfPageSelection = serde_json::from_str(parameter)
-        .map_err(|_| Error::input("OCR page selection must be JSON: {\"pages\":[1,3]}"))?;
-    if selection.pages.is_empty() || selection.pages.len() > MAX_PDF_PAGES {
-        return Err(Error::input(format!(
-            "Choose between 1 and {MAX_PDF_PAGES} PDF pages"
-        )));
-    }
-    let mut seen = std::collections::HashSet::new();
-    for page in &selection.pages {
-        if *page == 0 || *page > page_count || !seen.insert(*page) {
-            return Err(Error::input(format!(
-                "Selected PDF pages must be unique numbers from 1 through {page_count}"
-            )));
+    let options = if parameter.trim().is_empty() {
+        OcrOptions {
+            pages: None,
+            language: default_ocr_language(),
         }
+    } else {
+        serde_json::from_str::<OcrOptions>(parameter).map_err(|_| {
+            Error::input("OCR options must be JSON, for example {\"language\":\"deu\"}")
+        })?
+    };
+    if !matches!(
+        options.language.as_str(),
+        "eng" | "deu" | "fra" | "ita" | "spa"
+    ) {
+        return Err(Error::input(
+            "OCR language must be one of the bundled models: eng, deu, fra, ita or spa",
+        ));
     }
-    Ok(selection.pages.into_iter().map(|page| page - 1).collect())
+    let pages = match (page_count, options.pages) {
+        (None, Some(_)) => return Err(Error::input("Page selection is only valid for PDF OCR")),
+        (None, None) => None,
+        (Some(count), None) => Some((0..count).collect()),
+        (Some(count), Some(selected)) => {
+            if selected.is_empty() || selected.len() > MAX_PDF_PAGES {
+                return Err(Error::input(format!(
+                    "Choose between 1 and {MAX_PDF_PAGES} PDF pages"
+                )));
+            }
+            let mut seen = std::collections::HashSet::new();
+            for page in &selected {
+                if *page == 0 || *page > count || !seen.insert(*page) {
+                    return Err(Error::input(format!(
+                        "Selected PDF pages must be unique numbers from 1 through {count}"
+                    )));
+                }
+            }
+            Some(selected.into_iter().map(|page| page - 1).collect())
+        }
+    };
+    Ok((options.language, pages))
 }
 
 fn validate_pdf_page_count(pages: usize) -> Result<()> {
@@ -256,13 +287,15 @@ fn wait(child: &mut Child, job: &Job) -> Result<ExitStatus> {
     }
 }
 
-pub fn recognize(input: &Path, job: &Job) -> Result<String> {
-    let bytes = run(input, false, job)?;
+pub fn recognize(input: &Path, parameter: &str, job: &Job) -> Result<String> {
+    let (language, _) = parse_options(parameter, None)?;
+    let bytes = run(input, false, &language, job)?;
     String::from_utf8(bytes).map_err(|_| Error::engine("OCR did not produce UTF-8 text"))
 }
 
-pub fn searchable_pdf(input: &Path, job: &Job) -> Result<Vec<u8>> {
-    let bytes = run(input, true, job)?;
+pub fn searchable_pdf(input: &Path, parameter: &str, job: &Job) -> Result<Vec<u8>> {
+    let (language, _) = parse_options(parameter, None)?;
+    let bytes = run(input, true, &language, job)?;
     let document = lopdf::Document::load_mem(&bytes)
         .map_err(|_| Error::engine("OCR did not produce a valid PDF"))?;
     if document.is_encrypted() || document.get_pages().len() != 1 {
@@ -279,7 +312,8 @@ pub fn searchable_pdf_document(input: &Path, parameter: &str, job: &Job) -> Resu
     let inspected = crate::load_pdf_bytes(&source)?;
     let page_count = inspected.get_pages().len();
     validate_pdf_page_count(page_count)?;
-    let selected_pages = selected_pdf_pages(parameter, page_count)?;
+    let (language, selected_pages) = parse_options(parameter, Some(page_count))?;
+    let selected_pages = selected_pages.unwrap_or_default();
 
     let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         hayro::hayro_syntax::Pdf::new(source)
@@ -317,7 +351,7 @@ pub fn searchable_pdf_document(input: &Path, parameter: &str, job: &Job) -> Resu
             .map_err(|error| Error::engine(error.to_string()))?;
         job.check()?;
 
-        let pdf_bytes = run(&image_path, true, job)?;
+        let pdf_bytes = run(&image_path, true, &language, job)?;
         generated_bytes = generated_bytes
             .checked_add(pdf_bytes.len())
             .filter(|total| *total <= MAX_SEARCHABLE_PDF_BYTES)
@@ -355,7 +389,27 @@ pub fn searchable_pdf_document(input: &Path, parameter: &str, job: &Job) -> Resu
     Ok(output)
 }
 
-fn run(input: &Path, pdf: bool, job: &Job) -> Result<Vec<u8>> {
+fn language_model(language: &str) -> Result<(&'static str, Option<&'static str>)> {
+    match language {
+        "eng" => Ok((
+            "eng.traineddata",
+            option_env!("DOCUMENT_OCR_ENGLISH_SHA256"),
+        )),
+        "deu" => Ok(("deu.traineddata", option_env!("DOCUMENT_OCR_GERMAN_SHA256"))),
+        "fra" => Ok(("fra.traineddata", option_env!("DOCUMENT_OCR_FRENCH_SHA256"))),
+        "ita" => Ok((
+            "ita.traineddata",
+            option_env!("DOCUMENT_OCR_ITALIAN_SHA256"),
+        )),
+        "spa" => Ok((
+            "spa.traineddata",
+            option_env!("DOCUMENT_OCR_SPANISH_SHA256"),
+        )),
+        _ => Err(Error::input("OCR language is not available in this build")),
+    }
+}
+
+fn run(input: &Path, pdf: bool, language: &str, job: &Job) -> Result<Vec<u8>> {
     const MAX_PDF: u64 = 64 * 1024 * 1024;
     let output_limit = if pdf { MAX_PDF } else { MAX_TEXT };
     job.check()?;
@@ -371,10 +425,11 @@ fn run(input: &Path, pdf: bool, job: &Job) -> Result<Vec<u8>> {
     };
     let executable_pin = option_env!("DOCUMENT_OCR_TESSERACT_SHA256");
     let executable = component(&root, executable_name, executable_pin, 64 * 1024 * 1024)?;
+    let (model_name, model_pin) = language_model(language)?;
     let model = component(
         &root,
-        "tessdata/eng.traineddata",
-        option_env!("DOCUMENT_OCR_ENGLISH_SHA256"),
+        &format!("tessdata/{model_name}"),
+        model_pin,
         64 * 1024 * 1024,
     )?;
     let scratch = tempfile::tempdir()?;
@@ -397,6 +452,7 @@ fn run(input: &Path, pdf: bool, job: &Job) -> Result<Vec<u8>> {
             output_limit,
             libraries,
             job,
+            language,
         );
     }
     run_with_engine_runtime(
@@ -408,6 +464,7 @@ fn run(input: &Path, pdf: bool, job: &Job) -> Result<Vec<u8>> {
             executable_pin,
             cache_dir: scratch.path(),
             pdf,
+            language,
             output_limit,
         },
         job,
@@ -422,6 +479,7 @@ struct RuntimeRequest<'a> {
     executable_pin: Option<&'a str>,
     cache_dir: &'a Path,
     pdf: bool,
+    language: &'a str,
     output_limit: u64,
 }
 
@@ -434,6 +492,7 @@ fn run_with_engine_runtime(request: RuntimeRequest<'_>, job: &Job) -> Result<Vec
         executable_pin,
         cache_dir,
         pdf,
+        language,
         output_limit,
     } = request;
     if image.to_str().is_none()
@@ -441,15 +500,41 @@ fn run_with_engine_runtime(request: RuntimeRequest<'_>, job: &Job) -> Result<Vec
         || cache_dir.to_str().is_none()
     {
         #[cfg(target_os = "linux")]
-        return run_direct(&executable, &model, &image, pdf, output_limit, None, job);
+        return run_direct(
+            &executable,
+            &model,
+            &image,
+            pdf,
+            output_limit,
+            None,
+            job,
+            language,
+        );
         #[cfg(target_os = "macos")]
-        return run_direct(&executable, &model, &image, pdf, output_limit, job);
+        return run_direct(
+            &executable,
+            &model,
+            &image,
+            pdf,
+            output_limit,
+            job,
+            language,
+        );
         #[cfg(target_os = "windows")]
-        return run_direct(&executable, &model, &image, pdf, output_limit, job);
+        return run_direct(
+            &executable,
+            &model,
+            &image,
+            pdf,
+            output_limit,
+            job,
+            language,
+        );
     }
     let spec = tesseract_engine_spec(
         executable_name,
         executable_pin.ok_or_else(|| Error::engine("OCR build has no pinned engine pack"))?,
+        language,
         usize::try_from(output_limit)
             .map_err(|_| Error::input("OCR output limit exceeds this platform's capacity"))?,
     );
@@ -467,7 +552,7 @@ fn run_with_engine_runtime(request: RuntimeRequest<'_>, job: &Job) -> Result<Vec
         "--tessdata-dir".into(),
         tessdata_dir,
         "-l".into(),
-        "eng".into(),
+        language.into(),
         "--psm".into(),
         "6".into(),
         "--dpi".into(),
@@ -500,7 +585,12 @@ fn run_with_engine_runtime(request: RuntimeRequest<'_>, job: &Job) -> Result<Vec
     Ok(output.stdout)
 }
 
-fn tesseract_engine_spec(executable_name: &str, sha256: &str, output_limit: usize) -> EngineSpec {
+fn tesseract_engine_spec(
+    executable_name: &str,
+    sha256: &str,
+    language: &str,
+    output_limit: usize,
+) -> EngineSpec {
     EngineSpec {
         id: "document-tesseract".into(),
         version: "runtime-adapter-2".into(),
@@ -510,9 +600,10 @@ fn tesseract_engine_spec(executable_name: &str, sha256: &str, output_limit: usiz
         capabilities: vec![Capability {
             format: "PNG".into(),
             direction: "input-to-output".into(),
-            operation: "English OCR".into(),
+            operation: format!("{language} OCR"),
             engine: "Tesseract".into(),
-            limitations: "Experimental English-only offline OCR".into(),
+            limitations: "Recognition quality depends on the selected language model and input."
+                .into(),
             fixture: "Document Studio OCR fixtures".into(),
         }],
         timeout_ms: 45_000,
@@ -537,6 +628,7 @@ fn run_direct(
     output_limit: u64,
     #[cfg(target_os = "linux")] libraries: Option<std::ffi::OsString>,
     job: &Job,
+    language: &str,
 ) -> Result<Vec<u8>> {
     let (tessdata_dir, tessdata_prefix) = tesseract_paths(model)?;
     let mut command = Command::new(executable);
@@ -558,7 +650,7 @@ fn run_direct(
             "--tessdata-dir".as_ref(),
         ])
         .arg(tessdata_dir)
-        .args(["-l", "eng", "--psm", "6", "--dpi", "300"])
+        .args(["-l", language, "--psm", "6", "--dpi", "300"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .stdout(Stdio::piped());
@@ -616,11 +708,20 @@ mod tests {
 
     #[test]
     fn selected_pdf_pages_default_all_and_preserve_explicit_order() {
-        assert_eq!(selected_pdf_pages("", 3).unwrap(), vec![0, 1, 2]);
-        assert_eq!(selected_pdf_pages("  ", 3).unwrap(), vec![0, 1, 2]);
         assert_eq!(
-            selected_pdf_pages(r#"{"pages":[3,1]}"#, 3).unwrap(),
+            parse_options("", Some(3)).unwrap().1.unwrap(),
+            vec![0, 1, 2]
+        );
+        assert_eq!(
+            parse_options(r#"{"pages":[3,1]}"#, Some(3))
+                .unwrap()
+                .1
+                .unwrap(),
             vec![2, 0]
+        );
+        assert_eq!(
+            parse_options(r#"{"pages":[2],"language":"fra"}"#, Some(3)).unwrap(),
+            ("fra".into(), Some(vec![1]))
         );
     }
 
@@ -633,13 +734,38 @@ mod tests {
             r#"{"pages":[1,1]}"#,
             r#"{"pages":[1],"all":true}"#,
         ] {
-            assert!(selected_pdf_pages(parameter, 3).is_err(), "{parameter}");
+            assert!(parse_options(parameter, Some(3)).is_err(), "{parameter}");
         }
         let too_many =
             serde_json::json!({"pages": (1..=MAX_PDF_PAGES + 1).collect::<Vec<_>>()}).to_string();
-        assert!(selected_pdf_pages(&too_many, 100).is_err());
-        assert!(selected_pdf_pages(&" ".repeat(MAX_PAGE_SELECTION_BYTES + 1), 3).is_err());
-        assert!(selected_pdf_pages("not-json", 3).is_err());
+        assert!(parse_options(&too_many, Some(100)).is_err());
+        assert!(parse_options(&" ".repeat(MAX_PAGE_SELECTION_BYTES + 1), Some(3)).is_err());
+        assert!(parse_options("not-json", Some(3)).is_err());
+    }
+
+    #[test]
+    fn language_selection_only_accepts_bundled_models() {
+        assert_eq!(parse_options("", None).unwrap(), ("eng".into(), None));
+        assert_eq!(
+            parse_options(r#"{"language":"deu"}"#, None).unwrap(),
+            ("deu".into(), None)
+        );
+        assert_eq!(
+            parse_options(r#"{"language":"ita"}"#, None).unwrap(),
+            ("ita".into(), None)
+        );
+        assert_eq!(
+            parse_options(r#"{"language":"spa"}"#, None).unwrap(),
+            ("spa".into(), None)
+        );
+        for parameter in [
+            r#"{"language":"eng+fra"}"#,
+            r#"{"language":"../eng"}"#,
+            r#"{"pages":[1]}"#,
+            r#"{"unknown":true}"#,
+        ] {
+            assert!(parse_options(parameter, None).is_err(), "{parameter}");
+        }
     }
 
     #[test]
@@ -653,7 +779,7 @@ mod tests {
             std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
         }
         let digest = format!("{:x}", Sha256::digest(b"pinned OCR engine fixture"));
-        let spec = tesseract_engine_spec("tesseract", &digest, MAX_TEXT as usize);
+        let spec = tesseract_engine_spec("tesseract", &digest, "deu", MAX_TEXT as usize);
         assert_eq!(spec.timeout_ms, 45_000);
         assert_eq!(spec.max_stdout_bytes, MAX_TEXT as usize);
         assert_eq!(spec.max_stdin_bytes, 0);
@@ -688,22 +814,18 @@ mod tests {
     fn private_pack_uses_localwright_runtime_with_bounded_output() {
         let directory = tempfile::tempdir().unwrap();
         let executable = directory.path().join("tesseract");
-        let script = b"#!/bin/sh\nprintf '%s|%s' \"$TESSDATA_PREFIX\" \"$4\"\n";
+        let script = b"#!/bin/sh\nprintf '%s|%s' \"$TESSDATA_PREFIX\" \"$6\"\n";
         std::fs::write(&executable, script).unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
 
         let tessdata = directory.path().join("tessdata");
         std::fs::create_dir(&tessdata).unwrap();
-        let model = tessdata.join("eng.traineddata");
+        let model = tessdata.join("deu.traineddata");
         let image = directory.path().join("input.png");
         std::fs::write(&image, b"fixture image").unwrap();
         let digest = format!("{:x}", Sha256::digest(script));
-        let expected = format!(
-            "{}|{}",
-            tessdata.parent().unwrap().display(),
-            tessdata.display()
-        );
+        let expected = format!("{}|deu", tessdata.parent().unwrap().display(),);
 
         let output = run_with_engine_runtime(
             RuntimeRequest {
@@ -714,6 +836,7 @@ mod tests {
                 executable_pin: Some(&digest),
                 cache_dir: directory.path(),
                 pdf: false,
+                language: "deu",
                 output_limit: expected.len() as u64,
             },
             &Job::new(),
@@ -748,6 +871,7 @@ mod tests {
                 executable_pin: Some(&digest),
                 cache_dir: directory.path(),
                 pdf: false,
+                language: "eng",
                 output_limit: 4,
             },
             &Job::new(),

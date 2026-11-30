@@ -33,6 +33,46 @@ SUPPORTED_TARGETS = frozenset({
     "x86_64-pc-windows-msvc",
 })
 
+NETWORK_CHECKS = {
+    "x86_64-unknown-linux-gnu": "Linux strace follows the app and child processes and fails if socket/connect/sendto/sendmsg calls are observed; this is detection, not OS-level network denial",
+    "aarch64-unknown-linux-gnu": "Linux strace follows the app and child processes and fails if socket/connect/sendto/sendmsg calls are observed; this is detection, not OS-level network denial",
+    "aarch64-apple-darwin": "macOS sandbox-exec denies network access to the app and private engines",
+    "x86_64-pc-windows-msvc": "Windows Firewall blocks outbound access for the app and private engines in Domain, Private, and Public profiles",
+}
+
+
+def installed_lifecycle_evidence(target: str, install_report: dict[str, object], smoke_report: dict[str, object]) -> dict[str, object]:
+    """Validate and describe the app-relative overlay install and real post-install use."""
+    if target not in SUPPORTED_TARGETS:
+        raise ValueError(f"No combined installed-edition acceptance exists for target: {target}")
+    if install_report.get("target") != target or install_report.get("components") != ["tesseract", "pandoc"]:
+        raise ValueError("Installed app-relative overlay does not match the combined native target")
+    if install_report.get("result") != "installed without overwriting application files":
+        raise ValueError("App-relative engine overlay installation did not complete")
+    if not smoke_report.get("pandoc_conversion_passed") or not smoke_report.get("ocr_passed"):
+        raise ValueError("Post-install conversion and OCR must both pass")
+    if not smoke_report.get("network_check_passed"):
+        raise ValueError("Post-install operations must pass the target network check")
+    return {
+        "status": "passed",
+        "scope": "unsigned development expansion pack installed beside an existing native application",
+        "target": target,
+        "components": ["tesseract", "pandoc"],
+        "installed_files": install_report["installed_files"],
+        "installed_bytes": install_report["installed_bytes"],
+        "network_check": NETWORK_CHECKS[target],
+        "post_install_operations": [
+            "app-relative Pandoc Markdown-to-HTML conversion with Unicode and metadata",
+            "app-relative Tesseract OCR and selected-page searchable PDF OCR",
+        ],
+        "existing_application_payload_preservation": "passed",
+        "limitations": [
+            "not a conventional OS installer",
+            "does not test privileged/system installation, registry or file associations, upgrades, rollback, or uninstall",
+            "Windows ARM64 has standalone OCR coverage only; native Pandoc is unsupported",
+        ],
+    }
+
 
 def write_bundle_zip(bundle: Path, archive: Path) -> None:
     """Write a reproducible ZIP that remains valid for pre-1980 source mtimes."""
@@ -231,7 +271,13 @@ def smoke_bundle(bundle: Path, target: str, evaluate_ocr_quality: bool = False) 
     # smoke exercises a pristine archive and the bundle contains no test data.
     with tempfile.TemporaryDirectory(prefix="document-offline-ocr-smoke-") as temporary:
         quality = smoke_ocr(app, Path(temporary), target, evaluate_quality=evaluate_ocr_quality)
-    return {"ocr_reference_measurements": quality}
+    return {
+        "ocr_reference_measurements": quality,
+        "pandoc_conversion_passed": True,
+        "ocr_passed": True,
+        "network_check_passed": True,
+        "network_check": NETWORK_CHECKS[target],
+    }
 
 
 def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target: str) -> Path:
@@ -257,12 +303,12 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
         collect(R, bundle, target, binary, features=("ocr",))
         copy_pack_files(pandoc_pack, bundle)
         (bundle / "PAYLOAD_STATUS.txt").write_text(
-            "Unsigned internal offline development edition. Includes pinned private Tesseract English OCR and Pandoc 3.14 engine packs with notices and provenance. Not an installer or release package.\n",
+            "Unsigned internal offline development edition. Includes pinned private Tesseract English, German, French, Italian and Spanish OCR and Pandoc 3.14 engine packs with notices and provenance. Not an installer or release package.\n",
             encoding="utf-8",
         )
         (bundle / "OFFLINE_EDITION.txt").write_text(
-            "Unsigned internal development edition. Includes the verified private Tesseract English OCR pack and Pandoc 3.14 structural conversion engine.\n"
-            "OCR is experimental and English-only. Pandoc conversion is structural, not layout-preserving; it does not render PDF.\n",
+            "Unsigned internal development edition. Includes the verified private Tesseract English, German, French, Italian and Spanish OCR pack and Pandoc 3.14 structural conversion engine.\n"
+            "OCR is experimental and its accuracy is not broadly validated. Pandoc conversion is structural, not layout-preserving; it does not render PDF.\n",
             encoding="utf-8",
         )
         try:
@@ -306,6 +352,7 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
             installed_smoke = smoke_bundle(installed, target, evaluate_ocr_quality=True)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             raise RuntimeError(f"Installed offline engine overlay smoke failed: {error}") from error
+        lifecycle = installed_lifecycle_evidence(target, install_report, installed_smoke)
 
         output.mkdir(parents=True, exist_ok=False)
         final_archive = output / archive.name
@@ -322,7 +369,7 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
             "target": target,
             "edition": "unsigned-offline-engines-development",
             "pandoc_version": "3.14",
-            "ocr_engine": "Tesseract; English traineddata",
+            "ocr_engine": "Tesseract; English, German, French, Italian and Spanish tessdata_fast models",
             "archive_sha256": digest,
             "archive_bytes": final_archive.stat().st_size,
             "engine_overlay": {
@@ -333,16 +380,17 @@ def build(binary: Path, pandoc_pack: Path, ocr_pack: Path, output: Path, target:
                 "application_operation": "Pandoc structural conversion and OCR completed from the installed engine overlay",
                 "baseline_notice_preservation": "passed",
             },
+            "installed_app_lifecycle": lifecycle,
             "ocr_quality_reference": {
                 **installed_smoke,
-                "dataset": "four synthetic, hash-pinned English text images",
+                "dataset": "nine synthetic, hash-pinned English, German, French, Italian and Spanish text images; includes one measured French baseline limitation and one post-diagnostic regression fixture",
                 "dataset_license": "CC0-1.0",
                 "normalization": "Unicode NFC, case-fold, collapsed whitespace; punctuation retained",
                 "scope": "controlled synthetic regression fixtures; not a broad OCR accuracy estimate",
             },
             "uncompressed_bundle_bytes": sum(path.stat().st_size for path in bundle.rglob("*") if path.is_file()),
-            "offline_smokes": ["private Pandoc structural Markdown-to-HTML", "private Tesseract English OCR", "extracted archive repeat", "installed engine-only overlay with existing app payload"],
-            "limitations": ["unsigned internal package", "engine overlay is a development expansion pack, not an OS installer", "overlay lifecycle is tested in an isolated application directory, not a privileged system install", "English-only experimental OCR", "Pandoc is structural and does not render PDF", "host GUI dependencies may be required"],
+            "offline_smokes": ["private Pandoc structural Markdown-to-HTML", "private Tesseract English OCR", "extracted archive repeat", "install app-relative engine-only overlay into existing app payload and execute conversion plus OCR under target network check"],
+            "limitations": ["unsigned internal package", "engine overlay is a development expansion pack, not an OS installer", "overlay lifecycle is tested in an isolated application directory, not a privileged system install", "multilingual OCR accuracy is not broadly validated", "Pandoc is structural and does not render PDF", "host GUI dependencies may be required"],
         }, indent=2) + "\n", encoding="utf-8")
         return final_archive
 

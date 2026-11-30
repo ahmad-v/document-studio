@@ -50,11 +50,11 @@ pub const OPERATIONS:&[Operation]=&[
  Operation{id:"pdf-delete-pages",label:"Delete PDF pages",hint:"Enter one or more unique 1-based page numbers separated by commas. Preserves the remaining page order. Choose a new .pdf output. This is not sanitization."},
  Operation{id:"pdf-merge",label:"Merge PDFs",hint:"Input first PDF; parameter second PDF path. New .pdf output. Experimental page-only merge."},
  #[cfg(feature="ocr")]
- Operation{id:"ocr-png",label:"Experimental PNG OCR",hint:"Recognize English text using the private OCR pack. Optional new .txt output."},
+ Operation{id:"ocr-png",label:"Experimental PNG OCR",hint:r#"Recognize text with the private English, German, French, Italian or Spanish OCR pack. Optional new .txt output. Parameter JSON selects a bundled language, for example {"language":"ita"}; blank selects English."#},
  #[cfg(feature="ocr")]
- Operation{id:"ocr-png-pdf",label:"Searchable PDF from PNG",hint:"Create a new one-page PDF with the original image and a recognized English text layer."},
+ Operation{id:"ocr-png-pdf",label:"Searchable PDF from PNG",hint:r#"Create a new one-page searchable PDF. Parameter JSON may select {"language":"fra"}; bundled languages are eng, deu, fra, ita and spa."#},
  #[cfg(feature="ocr")]
- Operation{id:"ocr-pdf",label:"Create searchable PDF copy",hint:r#"Render and OCR 1–20 PDF pages with the private English OCR pack. Optional JSON parameter selects pages in output order, for example {"pages":[2,4]}; blank selects all pages. Creates a new raster-page PDF with a searchable text layer; annotations, forms, bookmarks and document metadata are not retained."#}];
+ Operation{id:"ocr-pdf",label:"Create searchable PDF copy",hint:r#"Render and OCR 1–20 PDF pages with the private English, German, French, Italian or Spanish OCR packs. JSON may select pages and language, for example {"pages":[2,4],"language":"spa"}; blank selects all pages in English. Creates a new raster-page PDF with a searchable text layer; annotations, forms, bookmarks and document metadata are not retained."#}];
 fn err(e: impl std::fmt::Display) -> Error {
     Error::input(e.to_string())
 }
@@ -581,27 +581,24 @@ pub fn handle(r: Request, j: Job) -> Result<Outcome> {
             if !r.output.as_os_str().is_empty() {
                 extension(&r.output, "txt")?;
             }
-            let recognized = ocr::recognize(&r.input, &j)?;
+            let recognized = ocr::recognize(&r.input, &r.parameter, &j)?;
             if !r.output.as_os_str().is_empty() {
                 j.check()?;
                 write_bytes(&r.output, recognized.as_bytes())?;
                 written = Some(r.output);
             }
-            warnings.push(
-                "Experimental English OCR. Review the recognized text against the original.".into(),
-            );
+            warnings.push("Experimental OCR. The selected English, German, French, Italian or Spanish model's output should be checked against the original.".into());
             recognized.chars().take(24000).collect()
         }
         #[cfg(feature = "ocr")]
         "ocr-png-pdf" => {
             extension(&r.output, "pdf")?;
-            let pdf = ocr::searchable_pdf(&r.input, &j)?;
+            let pdf = ocr::searchable_pdf(&r.input, &r.parameter, &j)?;
             j.check()?;
             write_bytes(&r.output, &pdf)?;
             written = Some(r.output);
             warnings.push(
-                "Experimental English OCR. Review the searchable text against the original image."
-                    .into(),
+                "Experimental OCR. Review the searchable text against the original image.".into(),
             );
             "Created a one-page searchable PDF".into()
         }
@@ -613,7 +610,7 @@ pub fn handle(r: Request, j: Job) -> Result<Outcome> {
             write_bytes(&r.output, &pdf)?;
             written = Some(r.output);
             warnings.push(
-                "English OCR is experimental. Pages are rasterized; text is searchable but original vector content, annotations, forms, bookmarks and document metadata are not retained. Review the output against the original; this is not sanitation or redaction.".into(),
+                "OCR is experimental. Pages are rasterized; text is searchable but original vector content, annotations, forms, bookmarks and document metadata are not retained. Review the output against the original; this is not sanitation or redaction.".into(),
             );
             "Created searchable PDF copy".into()
         }

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from dependency_notices import collect
 from offline_engine_overlay import create_overlay, install_overlay
-from ocr_quality import load_cases, score as score_ocr
+from ocr_quality import assess_case, load_cases
 from package import CFG, R, TARGETS, check_binary, payload, validate_host
 
 OCR_PACK_TARGETS = frozenset({
@@ -41,16 +41,18 @@ def stage_ocr(source, bundle, target):
 
     windows = "windows" in target
     executable_name = "tesseract.exe" if windows else "tesseract"
+    languages = ("eng", "deu", "fra", "ita", "spa")
+    model_files = {f"{language}.traineddata" for language in languages}
     required_files = (
         executable_name, "libraries.json", "model-provenance.json",
-        "tessdata/eng.traineddata",
+        "language-models.json", *(f"tessdata/{name}" for name in sorted(model_files)),
     )
     directories = {
         source: {
             executable_name, "libraries.json", "model-provenance.json",
-            "lib", "notices", "tessdata",
+            "language-models.json", "lib", "notices", "tessdata",
         },
-        source / "tessdata": {"eng.traineddata"},
+        source / "tessdata": model_files,
     }
     for directory, names in directories.items():
         if directory.is_symlink() or not directory.is_dir():
@@ -66,13 +68,47 @@ def stage_ocr(source, bundle, target):
     if provenance_path.is_symlink() or provenance_path.stat().st_size > 64 * 1024:
         raise ValueError("Invalid or oversized OCR provenance record")
     provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+    language_path = source / "language-models.json"
+    if language_path.is_symlink() or not language_path.is_file() or language_path.stat().st_size > 64 * 1024:
+        raise ValueError("Invalid or oversized OCR language manifest")
+    language_manifest_bytes = language_path.read_bytes()
+    if hashlib.sha256(language_manifest_bytes).hexdigest() != provenance.get("model", {}).get("model_manifest_sha256"):
+        raise ValueError("OCR language manifest SHA-256 does not match provenance")
+    language_manifest = json.loads(language_manifest_bytes)
+    records = language_manifest.get("models")
+    if (
+        language_manifest.get("schema_version") != 1
+        or language_manifest.get("source_repository") != "https://github.com/tesseract-ocr/tessdata_fast"
+        or not isinstance(language_manifest.get("data_commit"), str)
+        or len(language_manifest["data_commit"]) != 40
+        or language_manifest.get("license") != "Apache-2.0"
+        or not isinstance(records, dict)
+        or set(records) != set(languages)
+    ):
+        raise ValueError("OCR pack must contain the reviewed English, German, French, Italian and Spanish models")
+    for language in languages:
+        record = records[language]
+        if (
+            record.get("filename") != f"{language}.traineddata"
+            or record.get("license") != "Apache-2.0"
+            or not isinstance(record.get("git_blob_sha1"), str)
+            or len(record["git_blob_sha1"]) != 40
+        ):
+            raise ValueError(f"OCR model provenance is invalid for {language}")
     if provenance.get("schema_version") != 1:
         raise ValueError("Unsupported OCR provenance schema")
     checks = {
         executable_name: (provenance.get("engine", {}).get("binary_sha256"), 64 * 1024 * 1024),
-        "tessdata/eng.traineddata": (provenance.get("model", {}).get("sha256"), 64 * 1024 * 1024),
+        **{
+            f"tessdata/{language}.traineddata": (
+                records[language].get("sha256"),
+                64 * 1024 * 1024,
+            )
+            for language in languages
+        },
         "libraries.json": (provenance.get("private_library_manifest_sha256"), 64 * 1024),
         "notices/Tessdata-fast-LICENSE": (provenance.get("model", {}).get("license_sha256"), 64 * 1024),
+        "notices/Tessdata-fast-README.md": (provenance.get("model", {}).get("license_readme_sha256"), 64 * 1024),
     }
     for relative, (expected, limit) in checks.items():
         digest(source / relative, expected, limit)
@@ -127,8 +163,9 @@ def verify_extracted_ocr_pack(application, target):
     root = engine.parent
     tessdata = root / "tessdata"
     model = tessdata / "eng.traineddata"
+    language_manifest_path = root / "language-models.json"
     provenance_path = root / "model-provenance.json"
-    for path in (engine, root, tessdata, model, provenance_path):
+    for path in (engine, root, tessdata, model, language_manifest_path, provenance_path):
         if path.is_symlink():
             raise SystemExit(f"Extracted OCR payload contains a symlink: {path}")
     if not engine.is_file() or not model.is_file() or not provenance_path.is_file():
@@ -142,6 +179,27 @@ def verify_extracted_ocr_pack(application, target):
     expected = provenance.get("model", {}).get("sha256")
     if not isinstance(expected, str) or len(expected) != 64:
         raise SystemExit("Extracted OCR model provenance has no SHA-256")
+    engine_expected = provenance.get("engine", {}).get("binary_sha256")
+    if not isinstance(engine_expected, str) or len(engine_expected) != 64:
+        raise SystemExit("Extracted OCR engine provenance has no SHA-256")
+    with engine.open("rb") as source:
+        if hashlib.file_digest(source, "sha256").hexdigest() != engine_expected:
+            raise SystemExit("Extracted OCR engine SHA-256 mismatch")
+    manifest_bytes = language_manifest_path.read_bytes()
+    if hashlib.sha256(manifest_bytes).hexdigest() != provenance.get("model", {}).get("model_manifest_sha256"):
+        raise SystemExit("Extracted OCR language manifest SHA-256 mismatch")
+    manifest = json.loads(manifest_bytes)
+    records = manifest.get("models")
+    if manifest.get("schema_version") != 1 or not isinstance(records, dict) or set(records) != {"eng", "deu", "fra", "ita", "spa"}:
+        raise SystemExit("Extracted OCR language manifest is incomplete")
+    for language, record in records.items():
+        model_path = tessdata / f"{language}.traineddata"
+        if model_path.is_symlink() or not model_path.is_file():
+            raise SystemExit(f"Extracted OCR model is missing: {language}")
+        with model_path.open("rb") as source:
+            actual_model = hashlib.file_digest(source, "sha256").hexdigest()
+        if actual_model != record.get("sha256"):
+            raise SystemExit(f"Extracted OCR model SHA-256 mismatch: {language}")
     with model.open("rb") as source:
         actual = hashlib.file_digest(source, "sha256").hexdigest()
     if actual != expected:
@@ -262,28 +320,45 @@ def smoke_ocr(command, directory, target, evaluate_quality=False):
     result = offline_cli([command, "--cli", "ocr-png", fixture], "ocr-png")
     if result["preview"].strip() != "LOCAL DOCUMENT OCR":
         raise SystemExit("Packaged OCR did not recognize the reference text")
+    for language in ("deu", "fra", "ita", "spa"):
+        selected = offline_cli(
+            [command, "--cli", "ocr-png", fixture, "", json.dumps({"language": language})],
+            f"ocr-language-{language}",
+        )
+        if not selected["preview"].strip():
+            raise SystemExit(f"Packaged {language} OCR model returned no text for the smoke fixture")
 
     quality = []
     if evaluate_quality:
         reference_dir = R / "tests/fixtures/ocr-quality"
         for case in load_cases(reference_dir):
             observed = offline_cli(
-                [command, "--cli", "ocr-png", case["path"]],
+                [
+                    command,
+                    "--cli",
+                    "ocr-png",
+                    case["path"],
+                    "",
+                    json.dumps({"language": case["language"]}),
+                ],
                 f"ocr-reference-{case['file']}",
             )["preview"]
-            measured = score_ocr(str(case["reference"]), str(observed))
+            try:
+                measured = assess_case(case, str(observed))
+            except ValueError as error:
+                raise SystemExit(str(error)) from error
             measured.update({
                 "fixture": str(case["file"]),
+                "language": str(case["language"]),
+                "evaluation_role": str(case.get("evaluation_role", "regression_acceptance")),
                 "fixture_sha256": case["sha256"],
                 "reference_license": case["license"],
-                "maximum_accepted_wer": case["max_wer"],
-                "maximum_accepted_cer": case["max_cer"],
             })
-            if measured["wer"] > case["max_wer"] or measured["cer"] > case["max_cer"]:
-                raise SystemExit(
-                    f"Packaged OCR reference regression for {case['file']}: "
-                    f"WER={measured['wer']:.4f}, CER={measured['cer']:.4f}"
-                )
+            if "max_wer" in case:
+                measured["maximum_accepted_wer"] = case["max_wer"]
+                measured["maximum_accepted_cer"] = case["max_cer"]
+            if "recorded_measurement" in case:
+                measured["recorded_measurement"] = case["recorded_measurement"]
             quality.append(measured)
 
     source_pdf = R / "tests/fixtures/two-pages.pdf"
@@ -376,7 +451,7 @@ def main():
         collect(R, bundle, args.target, args.binary, features=("ocr",) if args.ocr_pack else ())
         (bundle / "PAYLOAD_STATUS.txt").write_text(
             "Unsigned portable development build. Launch the application in this directory.\n"
-            + ("Includes the private Tesseract OCR pack and English data. Platform libraries may be required.\n"
+            + ("Includes private Tesseract OCR and English, German, French, Italian and Spanish data. Platform libraries may be required.\n"
                if args.ocr_pack else
                "This bundle contains no private OCR engine. Platform libraries may be required.\n"),
             encoding="utf-8",
@@ -474,7 +549,7 @@ def main():
                     "compressed_bytes": overlay.stat().st_size,
                     **install_report,
                 },
-                "reference_dataset": "four synthetic English text images",
+                "reference_dataset": "nine synthetic English, German, French, Italian and Spanish text images; includes one measured French baseline limitation and one post-diagnostic regression fixture",
                 "reference_license": "CC0-1.0; DejaVu Sans rasterization provenance in fixture FONT-COPYRIGHT",
                 "normalization": "Unicode NFC, case-fold, collapsed whitespace; punctuation retained",
                 "measurements": quality,

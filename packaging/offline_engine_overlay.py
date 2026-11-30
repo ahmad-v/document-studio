@@ -75,7 +75,7 @@ def create_overlay(bundle: Path, destination: Path, target: str, *, include_pand
         "limitations": [
             "Unsigned internal expansion pack; not a system installer.",
             "Install only into the matching native application directory.",
-        "English-only experimental OCR; Pandoc conversion is structural." if include_pandoc else "English-only experimental OCR.",
+        "Experimental English, German, French, Italian and Spanish OCR; Pandoc conversion is structural." if include_pandoc else "Experimental English, German, French, Italian and Spanish OCR.",
         ],
     }
     destination.parent.mkdir(parents=True, exist_ok=True)

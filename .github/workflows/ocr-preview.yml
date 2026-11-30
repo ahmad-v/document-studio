@@ -108,7 +108,7 @@ jobs:
           fi
           echo "VCPKG_ROOT=$root" >> "$GITHUB_ENV"
 
-      - name: Build and verify pinned Tesseract and English model pack
+      - name: Build and verify pinned Tesseract and English, German, French, Italian and Spanish model pack
         if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == matrix.target
         run: |
           export OCR_PACK="$RUNNER_TEMP/document-ocr-pack/engines/tesseract"
@@ -139,7 +139,7 @@ jobs:
         shell: bash
         run: |
           source "${OCR_PACK%/tesseract}/ocr-build-pins.env"
-          export DOCUMENT_OCR_TESSERACT_SHA256 DOCUMENT_OCR_ENGLISH_SHA256 DOCUMENT_OCR_LIBRARIES_SHA256
+          export DOCUMENT_OCR_TESSERACT_SHA256 DOCUMENT_OCR_ENGLISH_SHA256 DOCUMENT_OCR_GERMAN_SHA256 DOCUMENT_OCR_FRENCH_SHA256 DOCUMENT_OCR_ITALIAN_SHA256 DOCUMENT_OCR_SPANISH_SHA256 DOCUMENT_OCR_LIBRARIES_SHA256
           CARGO_PROFILE_RELEASE_STRIP=symbols \
             cargo build --locked --release --features ocr --target "${{ matrix.target }}"
 

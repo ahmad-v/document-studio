@@ -27,19 +27,51 @@ class PortableOcrStagingTests(unittest.TestCase):
         pack = root / "source"
         engine = "tesseract.exe" if windows else "tesseract"
         engine_hash = write(pack / engine, b"native engine fixture")
-        model_hash = write(pack / "tessdata/eng.traineddata", b"model fixture")
+        model_bytes = {
+            language: (language + " model fixture").encode()
+            for language in ("eng", "deu", "fra", "ita", "spa")
+        }
+        model_hashes = {
+            language: write(pack / f"tessdata/{language}.traineddata", contents)
+            for language, contents in model_bytes.items()
+        }
         libraries_hash = write(
             pack / "libraries.json",
             b'{"schema_version": 1, "libraries": {}}\n',
         )
         license_hash = write(pack / "notices/Tessdata-fast-LICENSE", b"Apache-2.0\n")
+        readme_hash = write(pack / "notices/Tessdata-fast-README.md", b"all data Apache-2.0\n")
         write(pack / "notices/Tesseract-LICENSE", b"Apache-2.0\n")
         write(pack / "notices/build-dependencies.txt", b"fixture\t1\n")
         (pack / "lib").mkdir()
+        language_records = {
+            language: {
+                "name": language,
+                "filename": f"{language}.traineddata",
+                "bytes": len(contents),
+                "sha256": model_hashes[language],
+                "license": "Apache-2.0",
+                "git_blob_sha1": "b" * 40,
+            }
+            for language, contents in model_bytes.items()
+        }
+        manifest_bytes = (json.dumps({
+            "schema_version": 1,
+            "source_repository": "https://github.com/tesseract-ocr/tessdata_fast",
+            "data_commit": "a" * 40,
+            "license": "Apache-2.0",
+            "models": language_records,
+        }) + "\n").encode()
+        manifest_hash = write(pack / "language-models.json", manifest_bytes)
         provenance = {
             "schema_version": 1,
             "engine": {"binary_sha256": engine_hash},
-            "model": {"sha256": model_hash, "license_sha256": license_hash},
+            "model": {
+                "sha256": model_hashes["eng"],
+                "license_sha256": license_hash,
+                "license_readme_sha256": readme_hash,
+                "model_manifest_sha256": manifest_hash,
+            },
             "private_library_manifest_sha256": libraries_hash,
         }
         write(
@@ -59,6 +91,10 @@ class PortableOcrStagingTests(unittest.TestCase):
             self.assertTrue((staged / "tesseract.exe").is_file())
             self.assertFalse((staged / "tesseract").exists())
             self.assertTrue((staged / "tessdata/eng.traineddata").is_file())
+            self.assertTrue((staged / "tessdata/deu.traineddata").is_file())
+            self.assertTrue((staged / "tessdata/fra.traineddata").is_file())
+            self.assertTrue((staged / "tessdata/ita.traineddata").is_file())
+            self.assertTrue((staged / "tessdata/spa.traineddata").is_file())
             check_binary.assert_called_once_with(pack / "tesseract.exe", "x86_64-pc-windows-msvc")
 
     def test_macos_static_pack_stages_native_executable(self):
@@ -98,7 +134,7 @@ class PortableOcrStagingTests(unittest.TestCase):
                 model,
                 root / "engines/tesseract/tessdata/eng.traineddata",
             )
-            self.assertEqual(digest, hashlib.sha256(b"model fixture").hexdigest())
+            self.assertEqual(digest, hashlib.sha256(b"eng model fixture").hexdigest())
 
             model.write_bytes(b"tampered extracted model")
             with self.assertRaisesRegex(SystemExit, "SHA-256 mismatch"):
