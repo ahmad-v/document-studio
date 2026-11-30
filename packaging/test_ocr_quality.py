@@ -23,8 +23,25 @@ class OcrQualityTests(unittest.TestCase):
     def test_checked_in_synthetic_fixture_manifest_is_cc0_and_hash_pinned(self):
         root = Path(__file__).parents[1] / "tests/fixtures/ocr-quality"
         cases = load_cases(root)
-        self.assertEqual(len(cases), 4)
+        self.assertEqual(len(cases), 6)
+        self.assertEqual(
+            {case["language"] for case in cases},
+            {"eng", "deu", "fra"},
+        )
         self.assertTrue(all(case["max_wer"] == 0.0 and case["max_cer"] == 0.0 for case in cases))
+
+    def test_rejects_unbundled_fixture_language(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = Path(__file__).parents[1] / "tests/fixtures/ocr-quality"
+            shutil.copytree(source, root / "source")
+            fixture_root = root / "source"
+            manifest_path = fixture_root / "manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["cases"][0]["language"] = "ita"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unavailable language"):
+                load_cases(fixture_root)
 
     def test_rejects_fixture_hash_mismatch(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -57,7 +74,7 @@ class OcrQualityTests(unittest.TestCase):
             shutil.copytree(source, root)
             notice = root / "FONT-COPYRIGHT"
             notice.write_bytes(notice.read_bytes().replace(b"\n", b"\r\n"))
-            self.assertEqual(len(load_cases(root)), 4)
+            self.assertEqual(len(load_cases(root)), 6)
 
 
 if __name__ == "__main__":

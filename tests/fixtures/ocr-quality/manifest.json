@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generator": "Pillow 13.0.0 with DejaVu Sans system font",
+  "generator": "Pillow 13.0.0 with DejaVu Sans; 1200x170 grayscale, 38 px, white background, black text",
   "license": "CC0-1.0",
   "cases": [
     {
@@ -9,7 +9,8 @@
       "license": "Synthetic pixel image and reference text dedicated to CC0-1.0; DejaVu Sans output, see fixture FONT-COPYRIGHT.",
       "sha256": "60c9b45d57319ed828429ad1c3793a9e738b96de86284b225035928fa5b8732c",
       "max_wer": 0.0,
-      "max_cer": 0.0
+      "max_cer": 0.0,
+      "language": "eng"
     },
     {
       "file": "reference-02.png",
@@ -17,7 +18,8 @@
       "license": "Synthetic pixel image and reference text dedicated to CC0-1.0; DejaVu Sans output, see fixture FONT-COPYRIGHT.",
       "sha256": "f0249895a5c358afe607599d580f8682085f29ac0636d978d3fc5d6f4e4bb148",
       "max_wer": 0.0,
-      "max_cer": 0.0
+      "max_cer": 0.0,
+      "language": "eng"
     },
     {
       "file": "reference-03.png",
@@ -25,13 +27,33 @@
       "license": "Synthetic pixel image and reference text dedicated to CC0-1.0; DejaVu Sans output, see fixture FONT-COPYRIGHT.",
       "sha256": "81ece074cf263373926e4d8219375140709323d3766e9424abd2d569fb127733",
       "max_wer": 0.0,
-      "max_cer": 0.0
+      "max_cer": 0.0,
+      "language": "eng"
     },
     {
       "file": "reference-04.png",
       "reference": "Source files stay local. No network is required.",
       "license": "Synthetic pixel image and reference text dedicated to CC0-1.0; DejaVu Sans output, see fixture FONT-COPYRIGHT.",
       "sha256": "fe29dae980e536c26c0c0441097b11788b299e5d329c54f708f38a11ea13da6e",
+      "max_wer": 0.0,
+      "max_cer": 0.0,
+      "language": "eng"
+    },
+    {
+      "file": "reference-05-de.png",
+      "language": "deu",
+      "reference": "Fünf große Äpfel stehen draußen.",
+      "license": "Synthetic pixel image and reference text dedicated to CC0-1.0; DejaVu Sans output, see fixture FONT-COPYRIGHT.",
+      "sha256": "62db49da32f3bd3b8695590991274a3b1ee26f8c44f15c92980ee213620e2e8d",
+      "max_wer": 0.0,
+      "max_cer": 0.0
+    },
+    {
+      "file": "reference-06-fr.png",
+      "language": "fra",
+      "reference": "Le français paraît déjà l’été.",
+      "license": "Synthetic pixel image and reference text dedicated to CC0-1.0; DejaVu Sans output, see fixture FONT-COPYRIGHT.",
+      "sha256": "f06957e48b5616d5336701e61f73b513cc4771163c0589b2c1798f1b67388f9d",
       "max_wer": 0.0,
       "max_cer": 0.0
     }

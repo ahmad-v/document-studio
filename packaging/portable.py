@@ -333,12 +333,20 @@ def smoke_ocr(command, directory, target, evaluate_quality=False):
         reference_dir = R / "tests/fixtures/ocr-quality"
         for case in load_cases(reference_dir):
             observed = offline_cli(
-                [command, "--cli", "ocr-png", case["path"]],
+                [
+                    command,
+                    "--cli",
+                    "ocr-png",
+                    case["path"],
+                    "",
+                    json.dumps({"language": case["language"]}),
+                ],
                 f"ocr-reference-{case['file']}",
             )["preview"]
             measured = score_ocr(str(case["reference"]), str(observed))
             measured.update({
                 "fixture": str(case["file"]),
+                "language": str(case["language"]),
                 "fixture_sha256": case["sha256"],
                 "reference_license": case["license"],
                 "maximum_accepted_wer": case["max_wer"],
@@ -539,7 +547,7 @@ def main():
                     "compressed_bytes": overlay.stat().st_size,
                     **install_report,
                 },
-                "reference_dataset": "four synthetic English text images",
+                "reference_dataset": "six synthetic English, German and French text images",
                 "reference_license": "CC0-1.0; DejaVu Sans rasterization provenance in fixture FONT-COPYRIGHT",
                 "normalization": "Unicode NFC, case-fold, collapsed whitespace; punctuation retained",
                 "measurements": quality,

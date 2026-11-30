@@ -83,5 +83,8 @@ def load_cases(root: Path) -> list[dict[str, object]]:
         digest = hashlib.sha256(image.read_bytes()).hexdigest()
         if digest != case.get("sha256"):
             raise ValueError(f"OCR reference fixture hash mismatch: {name}")
+        language = case.get("language")
+        if language not in {"eng", "deu", "fra"}:
+            raise ValueError(f"OCR fixture has an unavailable language: {name}")
         result.append({**case, "path": image})
     return result
